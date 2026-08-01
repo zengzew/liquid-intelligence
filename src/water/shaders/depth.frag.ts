@@ -36,7 +36,8 @@ const depthFragmentShader = /* glsl */ `
     float reveal = riverRevealCoverage(
       uReveal,
       uProgress,
-      vLongitudinal
+      vLongitudinal,
+      vAcross
     );
 
     if (reveal < 0.01) {

@@ -16,7 +16,8 @@ const skirtFragmentShader = /* glsl */ `
     float reveal = riverRevealCoverage(
       uReveal,
       uProgress,
-      vLongitudinal
+      vLongitudinal,
+      0.0
     );
     float depthGradient = mix(0.72, 0.18, vSkirtUv.x);
     vec3 nightDeep = vec3(0.018, 0.021, 0.022);

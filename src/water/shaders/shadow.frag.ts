@@ -33,7 +33,8 @@ const shadowFragmentShader = /* glsl */ `
     float reveal = riverRevealCoverage(
       uReveal,
       uProgress,
-      vLongitudinal
+      vLongitudinal,
+      vAcross
     );
     float alpha =
       bodyMask *

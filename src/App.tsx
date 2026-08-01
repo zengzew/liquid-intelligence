@@ -82,6 +82,19 @@ function getInitialDebugState() {
   return new URLSearchParams(window.location.search).get("debug") === "water";
 }
 
+const SCROLL_SNAP_IDLE_MS = 140;
+const SCROLL_SNAP_TOLERANCE = 0.0015;
+
+function getNearestChapterFocus(progress: number) {
+  return JOURNEY_CHAPTERS.reduce<number>(
+    (nearest, chapter) =>
+      Math.abs(chapter.focus - progress) < Math.abs(nearest - progress)
+        ? chapter.focus
+        : nearest,
+    JOURNEY_CHAPTERS[0].focus,
+  );
+}
+
 export default function App() {
   const [initialProgress] = useState(getInitialProgress);
   const runwayRef = useRef<HTMLDivElement>(null);
@@ -183,7 +196,17 @@ export default function App() {
       "(prefers-reduced-motion: reduce)",
     ).matches;
     let frameId = 0;
+    let snapTimer = 0;
     let previousTime = performance.now();
+
+    const getScrollRange = () =>
+      Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+
+    const getRawScrollProgress = () =>
+      Math.min(1, Math.max(0, window.scrollY / getScrollRange()));
 
     const updateTarget = () => {
       if (progressOverrideRef.current !== null) {
@@ -191,14 +214,40 @@ export default function App() {
         return;
       }
 
-      const scrollRange = Math.max(
-        1,
-        document.documentElement.scrollHeight - window.innerHeight,
+      progressRef.current.target = getRawScrollProgress();
+    };
+
+    const snapToNearestChapter = () => {
+      if (progressOverrideRef.current !== null) {
+        return;
+      }
+
+      const progress = getRawScrollProgress();
+      const destination = getNearestChapterFocus(progress);
+
+      if (Math.abs(destination - progress) <= SCROLL_SNAP_TOLERANCE) {
+        progressRef.current.target = destination;
+        return;
+      }
+
+      progressRef.current.target = destination;
+      window.scrollTo({
+        top: destination * getScrollRange(),
+        behavior: reducedMotion ? "auto" : "smooth",
+      });
+    };
+
+    const scheduleSnap = () => {
+      window.clearTimeout(snapTimer);
+      snapTimer = window.setTimeout(
+        snapToNearestChapter,
+        SCROLL_SNAP_IDLE_MS,
       );
-      progressRef.current.target = Math.min(
-        1,
-        Math.max(0, window.scrollY / scrollRange),
-      );
+    };
+
+    const handleScroll = () => {
+      updateTarget();
+      scheduleSnap();
     };
 
     const renderProgress = (time: number) => {
@@ -248,12 +297,13 @@ export default function App() {
 
     updateTarget();
     frameId = window.requestAnimationFrame(renderProgress);
-    window.addEventListener("scroll", updateTarget, { passive: true });
+    window.addEventListener("scroll", handleScroll, { passive: true });
     window.addEventListener("resize", updateTarget);
 
     return () => {
       window.cancelAnimationFrame(frameId);
-      window.removeEventListener("scroll", updateTarget);
+      window.clearTimeout(snapTimer);
+      window.removeEventListener("scroll", handleScroll);
       window.removeEventListener("resize", updateTarget);
     };
   }, []);

@@ -6,15 +6,11 @@ import {
   DoubleSide,
   MathUtils,
   NormalBlending,
-  Plane,
   PlaneGeometry,
-  Raycaster,
   ShaderMaterial,
   UniformsLib,
   UniformsUtils,
-  Vector2,
   Vector3,
-  Vector4,
   type Group,
 } from "three";
 import { JOURNEY_CHAPTERS, getJourneyChapterPresence } from "../chapters";
@@ -40,7 +36,6 @@ import { dampThemeMix, type LiquidWorldProps } from "./shared";
  *   cross-fading into it
  * - a downstream-facing horizon on the negative-Z journey axis, matching the
  *   camera's source-to-ocean travel direction
- * - cursor ripples on the sea, raycast from the pointer each frame
  */
 
 const NIGHT_NEAR = new Color("#0d1b1e");
@@ -52,8 +47,6 @@ const MORNING_BACKGROUND = new Color("#eae4d7");
 const SEA_LEVEL = -0.64;
 const OCEAN_CENTER_Z = -105;
 const HORIZON_Z = -216;
-const SEA_PLANE = new Plane(new Vector3(0, 1, 0), -SEA_LEVEL);
-const SEA_RAYCASTER = new Raycaster();
 const NIGHT_PATH = new Color("#c7d4d1");
 const MORNING_PATH = new Color("#f0c384");
 const NIGHT_HORIZON_LIFT = new Color("#11191a");
@@ -63,7 +56,6 @@ const MORNING_GLOW = new Color("#eecfa0");
 
 const oceanSurfaceVertexShader = /* glsl */ `
   uniform float uMotionScale;
-  uniform vec4 uPointerSea;
   uniform float uTime;
 
   varying vec2 vOceanUv;
@@ -85,19 +77,7 @@ const oceanSurfaceVertexShader = /* glsl */ `
       sin(position.y * 0.082 - uTime * 0.11) * 0.04 +
       sin((position.x + position.y) * 0.05 + uTime * 0.085) * 0.028;
 
-    // Cursor ripple rings spreading across the sea surface.
-    float pointerRingDistance = distance(
-      flatWorldPosition.xz,
-      uPointerSea.xy
-    );
-    float pointerRing =
-      sin(pointerRingDistance * 2.2 - uTime * 3.4) *
-      exp(-pointerRingDistance * 0.11) *
-      0.09 *
-      uPointerSea.z;
-
-    transformed.z +=
-      (swell * distanceCalm + pointerRing) * uMotionScale;
+    transformed.z += swell * distanceCalm * uMotionScale;
 
     vec4 worldPosition = modelMatrix * vec4(transformed, 1.0);
     vOceanWorldPosition = worldPosition.xyz;
@@ -114,7 +94,6 @@ const oceanSurfaceFragmentShader = /* glsl */ `
   uniform float uMotionScale;
   uniform vec3 uNearColor;
   uniform vec3 uPathColor;
-  uniform vec4 uPointerSea;
   uniform float uPresence;
   uniform float uTheme;
   uniform float uTime;
@@ -228,9 +207,9 @@ const oceanSurfaceFragmentShader = /* glsl */ `
 
     // Manual fog: melt into the exact background colour and force the melt
     // to complete before the camera far-plane, hiding the clip boundary.
-    float fogDensity = mix(0.0115, 0.0072, uTheme);
+    float fogDensity = mix(0.0125, 0.0078, uTheme);
     float fogFactor = 1.0 - exp(-pow(distanceToFragment * fogDensity, 2.0));
-    fogFactor = max(fogFactor, smoothstep(108.0, 130.0, distanceToFragment));
+    fogFactor = max(fogFactor, smoothstep(76.0, 112.0, distanceToFragment));
     vec3 color = mix(seaColor, uBackgroundColor, fogFactor);
 
     // Tide advance: the sea emerges at the horizon first and spreads toward
@@ -240,18 +219,6 @@ const oceanSurfaceFragmentShader = /* glsl */ `
     float tideMask =
       smoothstep(tideRadius - 30.0, tideRadius + 5.0, distanceToFragment);
 
-    // Cursor ring highlight, kept subtle so the sea stays calm.
-    float pointerRingDistance = distance(
-      vOceanWorldPosition.xz,
-      uPointerSea.xy
-    );
-    float pointerGlint =
-      (0.5 + 0.5 * sin(pointerRingDistance * 2.2 - uTime * 3.4)) *
-      exp(-pointerRingDistance * 0.16) *
-      0.075 *
-      uPointerSea.z;
-    color += uPathColor * pointerGlint * tideMask;
-
     // Fade every plane border so no geometry edge can ever appear.
     float edgeFade =
       smoothstep(0.0, 0.05, vOceanUv.x) *
@@ -259,8 +226,13 @@ const oceanSurfaceFragmentShader = /* glsl */ `
       smoothstep(0.0, 0.04, vOceanUv.y) *
       (1.0 - smoothstep(0.96, 1.0, vOceanUv.y));
 
+    float arrival = smoothstep(0.06, 0.92, uAdvance);
     float alpha =
-      uPresence * tideMask * edgeFade * mix(0.97, 0.99, uTheme);
+      uPresence *
+      arrival *
+      tideMask *
+      edgeFade *
+      mix(0.97, 0.99, uTheme);
 
     if (alpha < 0.004) {
       discard;
@@ -335,7 +307,6 @@ function createOceanSurfaceMaterial() {
       uMotionScale: { value: 1 },
       uNearColor: { value: NIGHT_NEAR.clone() },
       uPathColor: { value: NIGHT_PATH.clone() },
-      uPointerSea: { value: new Vector4(0, 0, 0, 0) },
       uPresence: { value: 0 },
       uTheme: { value: 0 },
       uTime: { value: 0 },
@@ -378,9 +349,6 @@ export default function OceanWorld({
 }: LiquidWorldProps) {
   const groupRef = useRef<Group>(null);
   const themeMix = useRef(theme === "morning" ? 1 : 0);
-  const pointerSea = useRef({ x: 0, z: -20, strength: 0 });
-  const lastPointerNdc = useMemo(() => new Vector2(), []);
-  const pointerHit = useMemo(() => new Vector3(), []);
   const surfaceGeometry = useMemo(
     () => new PlaneGeometry(240, 320, 96, 128),
     [],
@@ -403,7 +371,7 @@ export default function OceanWorld({
     [glowGeometry, glowMaterial, surfaceGeometry, surfaceMaterial],
   );
 
-  useFrame(({ camera, clock, pointer }, delta) => {
+  useFrame(({ clock }, delta) => {
     const progress = progressRef.current.current;
     const chapterPresence = getJourneyChapterPresence(
       progress,
@@ -422,35 +390,6 @@ export default function OceanWorld({
       groupRef.current.visible = presence > 0.004 || glowPresence > 0.004;
     }
 
-    // Raycast the pointer onto the sea plane for cursor ripples.
-    const sea = pointerSea.current;
-    if (!reducedMotion) {
-      SEA_RAYCASTER.setFromCamera(pointer, camera);
-      const hit = SEA_RAYCASTER.ray.intersectPlane(SEA_PLANE, pointerHit);
-
-      if (hit) {
-        const pointerSpeed =
-          Math.hypot(
-            pointer.x - lastPointerNdc.x,
-            pointer.y - lastPointerNdc.y,
-          ) / Math.max(delta, 0.001);
-        const strengthTarget =
-          MathUtils.clamp(pointerSpeed * 0.45, 0, 1) + 0.12;
-
-        sea.x = MathUtils.damp(sea.x, hit.x, 5, delta);
-        sea.z = MathUtils.damp(sea.z, hit.z, 5, delta);
-        sea.strength = MathUtils.damp(
-          sea.strength,
-          strengthTarget,
-          strengthTarget > sea.strength ? 6 : 1.3,
-          delta,
-        );
-      }
-    } else {
-      sea.strength = 0;
-    }
-    lastPointerNdc.copy(pointer);
-
     const surfaceUniforms = surfaceMaterial.uniforms;
     surfaceUniforms.uTime.value = time;
     surfaceUniforms.uTheme.value = mix;
@@ -461,12 +400,6 @@ export default function OceanWorld({
     );
     surfaceUniforms.uAdvance.value = advance;
     surfaceUniforms.uMotionScale.value = reducedMotion ? 0.15 : 1;
-    (surfaceUniforms.uPointerSea.value as Vector4).set(
-      sea.x,
-      sea.z,
-      sea.strength,
-      0,
-    );
     (surfaceUniforms.uNearColor.value as Color)
       .copy(NIGHT_NEAR)
       .lerp(MORNING_NEAR, mix);

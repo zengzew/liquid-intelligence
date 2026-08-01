@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Color, MathUtils, type Group, type PointLight } from "three";
+import {
+  Color,
+  MathUtils,
+  type Group,
+  type PointLight,
+} from "three";
 import { getRiverHalfWidth } from "../../water/riverGeometry";
 import { JOURNEY_CHAPTERS, getJourneyChapterPresence } from "../chapters";
 import {
-  createCausticMaterial,
   createLiquidRibbonMaterial,
   createRibbonGeometry,
   dampThemeMix,
@@ -87,32 +91,14 @@ export default function StreamWorld({
       }),
     [],
   );
-  const fieldMaterial = useMemo(
-    () =>
-      createCausticMaterial({
-        nightColor: "#718481",
-        morningColor: "#a99475",
-        strength: 0.12,
-        phase: 2.4,
-      }),
-    [],
-  );
-
   useEffect(
     () => () => {
       leftGeometry.dispose();
       rightGeometry.dispose();
       leftMaterial.dispose();
       rightMaterial.dispose();
-      fieldMaterial.dispose();
     },
-    [
-      fieldMaterial,
-      leftGeometry,
-      leftMaterial,
-      rightGeometry,
-      rightMaterial,
-    ],
+    [leftGeometry, leftMaterial, rightGeometry, rightMaterial],
   );
 
   useFrame(({ clock }, delta) => {
@@ -136,13 +122,6 @@ export default function StreamWorld({
       motionScale: reducedMotion ? 0.16 : 1,
       reveal: localReveal,
     });
-    updateLiquidMaterial(fieldMaterial, {
-      presence: presence * 0.72,
-      themeMix: mix,
-      time,
-      motionScale: 0,
-    });
-
     if (groupRef.current) {
       groupRef.current.visible = presence > 0.006;
     }
@@ -167,15 +146,6 @@ export default function StreamWorld({
         frustumCulled={false}
         renderOrder={5}
       />
-      <mesh
-        position={fieldPosition}
-        rotation={[-Math.PI / 2, 0, 0.16]}
-        scale={[6.8, 12.5, 1]}
-        material={fieldMaterial}
-        renderOrder={4}
-      >
-        <planeGeometry args={[1, 1]} />
-      </mesh>
       <pointLight
         ref={lightRef}
         position={[fieldPosition.x - 1.4, fieldPosition.y + 3.4, fieldPosition.z]}

@@ -17,6 +17,7 @@ const reflectionFragmentShader = /* glsl */ `
   varying float vLongitudinal;
   varying float vWave;
 
+  #include <fog_pars_fragment>
   ${oceanTransitionGlsl}
 
   float hash21(vec2 value) {
@@ -55,8 +56,47 @@ const reflectionFragmentShader = /* glsl */ `
     return riverRevealCoverage(
       uReveal,
       uProgress,
-      vLongitudinal
+      vLongitudinal,
+      vAcross
     );
+  }
+
+  float travellingReflection(
+    float lane,
+    float laneWidth,
+    float cycles,
+    float speed,
+    float phaseOffset
+  ) {
+    float laneCenter =
+      lane +
+      sin(
+        vLongitudinal * (14.0 + cycles) -
+        uTime * 0.16 +
+        phaseOffset * 3.1
+      ) *
+      (0.03 + laneWidth * 0.14);
+    float laneMask = exp(
+      -pow((vAcross - laneCenter) / laneWidth, 2.0)
+    );
+    float travel = fract(
+      vLongitudinal * cycles -
+      uTime * speed -
+      uFlowPhase * 0.34 +
+      phaseOffset
+    );
+    float head = smoothstep(0.025, 0.16, travel);
+    float tail = 1.0 - smoothstep(0.4, 0.9, travel);
+    float fracture = smoothstep(
+      0.44,
+      0.72,
+      noise21(vec2(
+        vLongitudinal * 27.0 - uTime * 0.29 + phaseOffset * 13.0,
+        vAcross * 5.0 + phaseOffset
+      ))
+    );
+
+    return laneMask * head * tail * mix(0.3, 1.0, fracture);
   }
 
   void main() {
@@ -201,6 +241,10 @@ const reflectionFragmentShader = /* glsl */ `
       rippleBreak *
       mix(0.08, 1.0, transverseBreak) *
       (0.12 + softBand * 0.46 + sideBand * 0.2);
+    float movingReflection =
+      travellingReflection(-0.45, 0.17, 5.0, 0.31, 0.13) +
+      travellingReflection(0.06, 0.22, 4.1, 0.26, 0.51) +
+      travellingReflection(0.49, 0.15, 5.6, 0.36, 0.79);
     float reflection =
       bands * mix(0.5, 0.32, uTheme) +
       glassThread *
@@ -212,6 +256,7 @@ const reflectionFragmentShader = /* glsl */ `
         threadBreak *
         mix(0.24, 0.15, uTheme) +
       brokenRipples * mix(0.84, 0.48, uTheme) +
+      movingReflection * mix(0.32, 0.19, uTheme) +
       edgeSheen * mix(0.14, 0.095, uTheme);
     reflection *=
       mix(0.58, 1.2, fresnel) *
@@ -247,6 +292,7 @@ const reflectionFragmentShader = /* glsl */ `
 
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    #include <fog_fragment>
   }
 `;
 

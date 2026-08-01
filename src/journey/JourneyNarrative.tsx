@@ -76,11 +76,16 @@ export default function JourneyNarrative({
         aria-labelledby="origin-title"
         aria-hidden={activeChapterId !== "origin"}
       >
-        <h1 id="origin-title">ZANE</h1>
-        <p className="chapter__role">Software Engineer</p>
+        <p className="chapter__label">Liquid Intelligence</p>
+        <h1 id="origin-title">
+          <span>Intelligence</span>
+          <span>is alive.</span>
+        </h1>
+        <p className="chapter__role">Zane · Software Engineer</p>
         <p className="chapter__body">
-          I build calm, resilient software where AI, systems and human
-          experience meet.
+          Ideas flow. Knowledge connects.
+          <br />
+          Human creativity meets AI.
         </p>
       </section>
 
@@ -115,18 +120,23 @@ export default function JourneyNarrative({
           </p>
         </div>
 
-        <div className="project-rail" aria-label="Featured project">
-          <span className="project-rail__node" aria-hidden="true" />
-          <div>
+        <div className="project-current" aria-label="Featured project">
+          <span className="project-current__route" aria-hidden="true">
+            <span />
+          </span>
+          <div className="project-current__story">
+            <p className="project-current__eyebrow">Current 01 · AI systems</p>
             <h3>BookCast AI</h3>
-            <p>
+            <p className="project-current__body">
               Local-first AI system
               <br />
               Structured dialogue
               <br />
               Playable MP3
             </p>
-            <span>LangGraph · FastAPI · React</span>
+            <span className="project-current__stack">
+              LangGraph · FastAPI · React
+            </span>
           </div>
         </div>
       </section>
@@ -146,9 +156,12 @@ export default function JourneyNarrative({
           </p>
         </div>
 
-        <div className="tributary-grid" aria-label="Project currents">
-          <article>
-            <span className="tributary-grid__node" aria-hidden="true" />
+        <div className="current-map" aria-label="Project currents">
+          <article className="current-story current-story--left">
+            <span className="current-story__route" aria-hidden="true">
+              <span />
+            </span>
+            <p className="current-story__eyebrow">01 · Play</p>
             <h3>XiaoBaiKing</h3>
             <p>
               WeChat mini program
@@ -158,8 +171,11 @@ export default function JourneyNarrative({
               Game systems
             </p>
           </article>
-          <article>
-            <span className="tributary-grid__node" aria-hidden="true" />
+          <article className="current-story current-story--right">
+            <span className="current-story__route" aria-hidden="true">
+              <span />
+            </span>
+            <p className="current-story__eyebrow">02 · Explore</p>
             <h3>WebGL Lab</h3>
             <p>
               Creative coding
@@ -169,8 +185,11 @@ export default function JourneyNarrative({
               Visual systems
             </p>
           </article>
-          <article>
-            <span className="tributary-grid__node" aria-hidden="true" />
+          <article className="current-story current-story--merge">
+            <span className="current-story__route" aria-hidden="true">
+              <span />
+            </span>
+            <p className="current-story__eyebrow">03 · Share</p>
             <h3>Open Source</h3>
             <p>
               Tools &amp; libraries
@@ -192,10 +211,15 @@ export default function JourneyNarrative({
           <p className="chapter__label">04</p>
           <h2 id="ocean-title">Ocean</h2>
           <p className="chapter__body">
-            Keep building.
+            Every current
             <br />
-            Beyond the horizon.
+            becomes possibility.
           </p>
+        </div>
+        <div className="ocean-manifesto" aria-label="The current continues.">
+          <span>The current</span>
+          <em>continues.</em>
+          <small>Intelligence keeps moving</small>
         </div>
         <div className="chapter__links contact-rail" aria-label="Contact links">
           <a

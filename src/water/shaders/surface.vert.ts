@@ -3,7 +3,6 @@ const surfaceVertexShader = /* glsl */ `
 
   uniform float uTime;
   uniform float uMotionScale;
-  uniform vec2 uPointer;
   uniform float uReveal;
   uniform float uFlowDirection;
   uniform float uFlowEnergy;
@@ -17,6 +16,8 @@ const surfaceVertexShader = /* glsl */ `
   varying float vAcross;
   varying float vLongitudinal;
   varying float vWave;
+
+  #include <fog_pars_vertex>
 
   float hash21(vec2 value) {
     value = fract(value * vec2(123.34, 456.21));
@@ -106,24 +107,12 @@ const surfaceVertexShader = /* glsl */ `
       mix(0.5, 1.0, 1.0 - abs(aAcross)) *
       downstream;
 
-    float pointerProgress = max(0.02, uReveal - 0.04);
-    float pointerDistance = distance(
-      vec2(aAcross * 0.5 + 0.5, aLongitudinal),
-      vec2(0.5 + uPointer.x * 0.16, pointerProgress - uPointer.y * 0.018)
-    );
-    float pointerRipple =
-      sin(pointerDistance * 46.0 - uTime * 1.65) *
-      exp(-pointerDistance * 22.0) *
-      0.011 *
-      uMotionScale;
-
     float wave =
       (
         broadSwell +
         bankRoll +
         capillary +
-        flowImpulse +
-        pointerRipple
+        flowImpulse
       ) *
       smoothstep(0.12, 0.78, aLongitudinal) *
       uMotionScale;
@@ -136,7 +125,10 @@ const surfaceVertexShader = /* glsl */ `
     vLongitudinal = aLongitudinal;
     vWave = wave;
 
-    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+    vec4 mvPosition = viewMatrix * worldPosition;
+    gl_Position = projectionMatrix * mvPosition;
+
+    #include <fog_vertex>
   }
 `;
 

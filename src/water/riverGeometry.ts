@@ -29,12 +29,15 @@ function smootherStep(value: number) {
 export function getRevealFrontier(progress: number) {
   const clamped = Math.min(1, Math.max(0, progress));
   const baseFrontier = 0.024 + Math.pow(clamped, 0.82) * 0.976;
+  const spatialLead =
+    0.16 + smootherStep((clamped - 0.08) / 0.72) * 0.12;
   const oceanLead = smootherStep((clamped - 0.7) / 0.16);
+  const ledFrontier = Math.min(0.99, baseFrontier + spatialLead);
 
-  // Once the camera begins lowering toward the horizon, finish revealing the
-  // river ahead of it. This keeps the reveal cross-section beyond the frame
-  // instead of exposing a straight, rectangular edge during the ocean handoff.
-  return baseFrontier + (1 - baseFrontier) * oceanLead;
+  // The river is one continuous world. Progress changes the camera, lighting,
+  // local memories and ocean blend. Its distant extent stays well ahead of
+  // the camera and dissolves over a long reach rather than ending at a chapter.
+  return ledFrontier + (1 - ledFrontier) * oceanLead;
 }
 
 export function getRiverHalfWidth(progress: number) {

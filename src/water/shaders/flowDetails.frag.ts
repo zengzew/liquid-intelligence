@@ -14,6 +14,7 @@ const flowDetailsFragmentShader = /* glsl */ `
   varying float vAcross;
   varying float vLongitudinal;
 
+  #include <fog_pars_fragment>
   ${oceanTransitionGlsl}
 
   float hash21(vec2 value) {
@@ -48,19 +49,57 @@ const flowDetailsFragmentShader = /* glsl */ `
     return result;
   }
 
+  float travellingCurrent(
+    float lane,
+    float laneWidth,
+    float cycles,
+    float speed,
+    float phaseOffset
+  ) {
+    float laneCenter =
+      lane +
+      sin(
+        vLongitudinal * (17.0 + cycles) -
+        uTime * 0.19 +
+        phaseOffset * 2.7
+      ) *
+      (0.035 + laneWidth * 0.16);
+    float laneMask = exp(
+      -pow((vAcross - laneCenter) / laneWidth, 2.0)
+    );
+    float travel = fract(
+      vLongitudinal * cycles -
+      uTime * speed -
+      uFlowPhase * 0.38 +
+      phaseOffset
+    );
+    float head = smoothstep(0.02, 0.16, travel);
+    float tail = 1.0 - smoothstep(0.42, 0.88, travel);
+    float breakup = smoothstep(
+      0.36,
+      0.72,
+      noise21(vec2(
+        vLongitudinal * 31.0 - uTime * 0.32 + phaseOffset * 11.0,
+        vAcross * 6.0 + phaseOffset
+      ))
+    );
+
+    return laneMask * head * tail * mix(0.36, 1.0, breakup);
+  }
+
   void main() {
     float movingNoise = fbm(vec2(
       vLongitudinal * 12.0 -
-        uTime * 0.1 -
+        uTime * 0.22 -
         uFlowPhase * 0.3,
       vAcross * 2.1 +
-        uTime * 0.008 +
+        uTime * 0.018 +
         uFlowDirection * uFlowEnergy * 0.16
     ));
     float drift =
       sin(
         vLongitudinal * 16.0 -
-        uTime * 0.14 -
+        uTime * 0.27 -
         uFlowPhase * 0.45
       ) * 0.055 +
       (movingNoise - 0.5) * 0.25;
@@ -129,17 +168,22 @@ const flowDetailsFragmentShader = /* glsl */ `
         0.64,
         fbm(vec2(
           vLongitudinal * 6.4 -
-            uTime * 0.052 -
+            uTime * 0.13 -
             uFlowPhase * 0.18,
           streamCoordinate * 1.35
         ))
       );
     float downstream = smoothstep(0.04, 0.48, vLongitudinal);
+    float movingCurrent =
+      travellingCurrent(-0.42, 0.16, 5.2, 0.34, 0.17) +
+      travellingCurrent(0.08, 0.2, 4.3, 0.28, 0.59) +
+      travellingCurrent(0.5, 0.14, 5.8, 0.39, 0.83);
     float currents =
       (
         mainFilaments * broken * longitudinalBreak * 0.5 +
         fineFilaments * secondaryBreak * fineBreak * 0.26 +
-        softCurrent * longitudinalBreak * 0.34
+        softCurrent * longitudinalBreak * 0.34 +
+        movingCurrent * mix(0.34, 0.62, downstream)
       ) *
       mix(0.32, 1.0, downstream) *
       (1.0 + uFlowEnergy * 0.3);
@@ -155,10 +199,11 @@ const flowDetailsFragmentShader = /* glsl */ `
     float reveal = riverRevealCoverage(
       uReveal,
       uProgress,
-      vLongitudinal
+      vLongitudinal,
+      vAcross
     );
     float alpha =
-      (currents * mix(0.29, 0.18, uTheme) +
+      (currents * mix(0.34, 0.22, uTheme) +
         edgeBreakup * mix(0.14, 0.095, uTheme)) *
       reveal;
     float oceanBlend = riverToOceanBlend(uProgress, vLongitudinal, uTheme);
@@ -174,6 +219,7 @@ const flowDetailsFragmentShader = /* glsl */ `
 
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    #include <fog_fragment>
   }
 `;
 

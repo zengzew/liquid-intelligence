@@ -11,15 +11,12 @@ import {
   MathUtils,
   MeshPhysicalMaterial,
   NormalBlending,
-  Plane,
-  Raycaster,
   ShaderMaterial,
   Texture,
   UniformsLib,
   UniformsUtils,
   Vector2,
   Vector3,
-  Vector4,
   type BufferGeometry,
   type WebGLProgramParametersWithUniforms,
 } from "three";
@@ -30,7 +27,6 @@ import {
   createRiverGeometry,
   createRiverSkirtGeometry,
   getRevealFrontier,
-  getRiverHalfWidth,
 } from "./riverGeometry";
 import depthFragmentShader from "./shaders/depth.frag";
 import depthVertexShader from "./shaders/depth.vert";
@@ -66,9 +62,6 @@ const NIGHT_THREE_SUN = new Color("#d8d9d6");
 const MORNING_THREE_SUN = new Color("#ffe8c4");
 const ZERO_NORMAL_SCALE = new Vector2(0, 0);
 const THREE_WATER_ROTATION = new Matrix4().makeRotationX(Math.PI / 2);
-const POINTER_RAYCASTER = new Raycaster();
-const POINTER_PLANE = new Plane(new Vector3(0, 1, 0), 0);
-const RIVER_LENGTH_APPROX = 121;
 
 function replaceThreeWaterNoise(fragmentShader: string) {
   const noiseStart = fragmentShader.indexOf("\t\t\t\tvec4 getNoise");
@@ -245,15 +238,6 @@ export default function River({
   });
   const bodyColor = useMemo(() => new Color(), []);
   const attenuationColor = useMemo(() => new Color(), []);
-  const curveSamples = useMemo(() => curve.getSpacedPoints(143), [curve]);
-  const pointerHit = useMemo(() => new Vector3(), []);
-  const pointerWater = useRef({
-    across: 0,
-    longitudinal: 0.2,
-    strength: 0,
-    halfWidth: 1,
-  });
-  const lastPointerNdc = useMemo(() => new Vector2(), []);
   const surfaceGeometry = useMemo(() => createRiverGeometry(curve), [curve]);
   const skirtGeometry = useMemo(
     () => createRiverSkirtGeometry(curve),
@@ -287,8 +271,6 @@ export default function River({
       uProgress: { value: 0 },
       uTheme: { value: theme === "morning" ? 1 : 0 },
       uMotionScale: { value: reducedMotion ? 0.2 : 1 },
-      uPointer: { value: new Vector2() },
-      uPointerWater: { value: new Vector4(0, 0.2, 0, 1) },
       uFlowDirection: { value: 0 },
       uFlowEnergy: { value: 0 },
       uFlowPhase: { value: 0 },
@@ -316,7 +298,6 @@ export default function River({
       shader.uniforms.uReveal = uniforms.uReveal;
       shader.uniforms.uTheme = uniforms.uTheme;
       shader.uniforms.uMotionScale = uniforms.uMotionScale;
-      shader.uniforms.uPointer = uniforms.uPointer;
       shader.uniforms.uFlowDirection = uniforms.uFlowDirection;
       shader.uniforms.uFlowEnergy = uniforms.uFlowEnergy;
       shader.uniforms.uFlowPhase = uniforms.uFlowPhase;
@@ -328,7 +309,6 @@ export default function River({
           uniform float uWaterTime;
           uniform float uReveal;
           uniform float uMotionScale;
-          uniform vec2 uPointer;
           uniform float uFlowDirection;
           uniform float uFlowEnergy;
           uniform float uFlowPhase;
@@ -399,20 +379,7 @@ export default function River({
             mix(0.5, 1.0, 1.0 - abs(aAcross)) *
             downstream *
             uMotionScale;
-          float pointerProgress = max(0.02, uReveal - 0.04);
-          float pointerDistance = distance(
-            vec2(aAcross * 0.5 + 0.5, aLongitudinal),
-            vec2(
-              0.5 + uPointer.x * 0.16,
-              pointerProgress - uPointer.y * 0.018
-            )
-          );
-          float pointerRipple =
-            sin(pointerDistance * 46.0 - uWaterTime * 1.65) *
-            exp(-pointerDistance * 22.0) *
-            0.011 *
-            uMotionScale;
-          transformed.y += riverWave + riverImpulse + pointerRipple;`,
+          transformed.y += riverWave + riverImpulse;`,
         );
       shader.vertexShader = shader.vertexShader.replace(
         "#include <project_vertex>",
@@ -502,8 +469,6 @@ export default function River({
       shader.uniforms.uProgress = uniforms.uProgress;
       shader.uniforms.uTheme = uniforms.uTheme;
       shader.uniforms.uMotionScale = uniforms.uMotionScale;
-      shader.uniforms.uPointer = uniforms.uPointer;
-      shader.uniforms.uPointerWater = uniforms.uPointerWater;
       shader.uniforms.uFlowDirection = uniforms.uFlowDirection;
       shader.uniforms.uFlowEnergy = uniforms.uFlowEnergy;
       shader.uniforms.uFlowPhase = uniforms.uFlowPhase;
@@ -515,8 +480,6 @@ export default function River({
           uniform float uWaterTime;
           uniform float uReveal;
           uniform float uMotionScale;
-          uniform vec2 uPointer;
-          uniform vec4 uPointerWater;
           uniform float uFlowDirection;
           uniform float uFlowEnergy;
           uniform float uFlowPhase;
@@ -590,28 +553,13 @@ export default function River({
             uFlowEnergy *
             mix(0.5, 1.0, 1.0 - abs(aAcross)) *
             riverDownstream;
-          // Cursor-accurate ripple: the CPU raycasts the pointer onto the
-          // river surface and reports (across, longitudinal, strength,
-          // halfWidth), so rings spread from the actual cursor position.
-          float pointerDx =
-            (aAcross - uPointerWater.x) * max(uPointerWater.w, 0.2);
-          float pointerDz =
-            (aLongitudinal - uPointerWater.y) * ${RIVER_LENGTH_APPROX}.0;
-          float pointerDistance = length(vec2(pointerDx, pointerDz));
-          float pointerRipple =
-            sin(pointerDistance * 3.4 - uWaterTime * 4.2) *
-            exp(-pointerDistance * 0.3) *
-            0.07 *
-            uPointerWater.z *
-            riverDownstream;
           transformed.y +=
             (
               riverBroadSwell +
               riverHeave +
               riverBankRoll +
               riverCapillary +
-              riverImpulse +
-              pointerRipple
+              riverImpulse
             ) *
             riverDownstream *
             uMotionScale;`,
@@ -632,7 +580,6 @@ export default function River({
           uniform float uReveal;
           uniform float uProgress;
           uniform float uTheme;
-          uniform vec4 uPointerWater;
           uniform float uFlowDirection;
           uniform float uFlowEnergy;
           uniform float uFlowPhase;
@@ -763,7 +710,8 @@ export default function River({
           float riverRevealMask = riverRevealCoverage(
             uReveal,
             uProgress,
-            vRiverLongitudinal
+            vRiverLongitudinal,
+            vRiverAcross
           );
           float riverOceanBlend = riverToOceanBlend(
             uProgress,
@@ -827,24 +775,6 @@ export default function River({
               riverReflectionMask *
               mix(0.32, 0.22, uTheme);
           #endif
-          // Cursor sheen: light gathers around the pointer so the water
-          // visibly answers the hand, in step with the vertex rings.
-          float pointerFragDx =
-            (vRiverAcross - uPointerWater.x) * max(uPointerWater.w, 0.2);
-          float pointerFragDz =
-            (vRiverLongitudinal - uPointerWater.y) * 121.0;
-          float pointerFragDistance =
-            length(vec2(pointerFragDx, pointerFragDz));
-          float pointerRingWave =
-            0.5 + 0.5 * sin(pointerFragDistance * 3.4 - uWaterTime * 4.2);
-          float pointerGlow =
-            exp(-pointerFragDistance * 0.42) *
-            (0.35 + pointerRingWave * 0.65) *
-            uPointerWater.z;
-          outgoingLight +=
-            mix(vec3(0.55, 0.62, 0.63), vec3(0.55, 0.42, 0.25), uTheme) *
-            pointerGlow *
-            mix(0.2, 0.13, uTheme);
           #include <opaque_fragment>`,
         );
 
@@ -912,7 +842,7 @@ export default function River({
       return;
     }
 
-    material.customProgramCacheKey = () => "liquid-water-body-v1-1";
+    material.customProgramCacheKey = () => "liquid-water-body-v1-2";
     material.needsUpdate = true;
   }, [materialVariant]);
 
@@ -923,11 +853,11 @@ export default function River({
       return;
     }
 
-    material.customProgramCacheKey = () => "liquid-physical-water-v13";
+    material.customProgramCacheKey = () => "liquid-physical-water-v14";
     material.needsUpdate = true;
   }, [materialVariant]);
 
-  useFrame(({ camera, clock, pointer }, delta) => {
+  useFrame(({ clock }, delta) => {
     const progress = progressRef.current.current;
     const motion = flowMotion.current;
     const rawVelocity = reducedMotion
@@ -965,102 +895,6 @@ export default function River({
     uniforms.uProgress.value = progress;
     uniforms.uReveal.value = getRevealFrontier(progress);
     uniforms.uTheme.value = themeValue.current;
-    uniforms.uPointer.value.lerp(pointer, 1 - Math.exp(-delta * 2.8));
-
-    // Raycast the pointer onto the river surface so the shader can spread
-    // ripple rings from the actual cursor position. Strength follows pointer
-    // speed with a small idle baseline, so the water always feels alive.
-    const water = pointerWater.current;
-    if (!reducedMotion) {
-      const sampleIndex = MathUtils.clamp(
-        Math.round(water.longitudinal * (curveSamples.length - 1)),
-        0,
-        curveSamples.length - 1,
-      );
-      POINTER_PLANE.constant = -curveSamples[sampleIndex].y;
-      POINTER_RAYCASTER.setFromCamera(pointer, camera);
-      const hit = POINTER_RAYCASTER.ray.intersectPlane(
-        POINTER_PLANE,
-        pointerHit,
-      );
-
-      if (hit) {
-        let bestDistanceSq = Number.POSITIVE_INFINITY;
-        let bestIndex = sampleIndex;
-
-        for (let index = 0; index < curveSamples.length; index += 1) {
-          const dx = curveSamples[index].x - hit.x;
-          const dz = curveSamples[index].z - hit.z;
-          const distanceSq = dx * dx + dz * dz;
-
-          if (distanceSq < bestDistanceSq) {
-            bestDistanceSq = distanceSq;
-            bestIndex = index;
-          }
-        }
-
-        const center = curveSamples[bestIndex];
-        const next =
-          curveSamples[Math.min(curveSamples.length - 1, bestIndex + 1)];
-        const prev = curveSamples[Math.max(0, bestIndex - 1)];
-        const tangentX = next.x - prev.x;
-        const tangentZ = next.z - prev.z;
-        const tangentLength = Math.max(
-          0.0001,
-          Math.hypot(tangentX, tangentZ),
-        );
-        const lateralX = tangentZ / tangentLength;
-        const lateralZ = -tangentX / tangentLength;
-        const bestLongitudinal = bestIndex / (curveSamples.length - 1);
-        const halfWidth = Math.max(
-          0.2,
-          getRiverHalfWidth(bestLongitudinal),
-        );
-        const across = MathUtils.clamp(
-          ((hit.x - center.x) * lateralX + (hit.z - center.z) * lateralZ) /
-            halfWidth,
-          -1.35,
-          1.35,
-        );
-        const pointerSpeed =
-          Math.hypot(
-            pointer.x - lastPointerNdc.x,
-            pointer.y - lastPointerNdc.y,
-          ) / Math.max(delta, 0.001);
-        const strengthTarget =
-          MathUtils.clamp(pointerSpeed * 0.5, 0, 1) + 0.14;
-
-        water.across = MathUtils.damp(water.across, across, 5.5, delta);
-        water.longitudinal = MathUtils.damp(
-          water.longitudinal,
-          bestLongitudinal,
-          5.5,
-          delta,
-        );
-        water.halfWidth = MathUtils.damp(
-          water.halfWidth,
-          halfWidth,
-          5.5,
-          delta,
-        );
-        water.strength = MathUtils.damp(
-          water.strength,
-          strengthTarget,
-          strengthTarget > water.strength ? 6.5 : 1.35,
-          delta,
-        );
-      }
-    } else {
-      water.strength = 0;
-    }
-    lastPointerNdc.copy(pointer);
-
-    uniforms.uPointerWater.value.set(
-      water.across,
-      water.longitudinal,
-      water.strength,
-      water.halfWidth,
-    );
 
     uniforms.uFlowDirection.value = MathUtils.clamp(
       motion.velocity / 2.4,
@@ -1076,13 +910,6 @@ export default function River({
       phase: motion.phase,
       velocity: motion.velocity,
     });
-    Reflect.set(window, "__LIQUID_POINTER_WATER__", {
-      across: water.across,
-      longitudinal: water.longitudinal,
-      strength: water.strength,
-      halfWidth: water.halfWidth,
-    });
-
     const layerMaterials = [
       depthMaterialRef.current,
       shadowMaterialRef.current,
@@ -1102,7 +929,6 @@ export default function River({
       layerMaterial.uniforms.uProgress.value = progress;
       layerMaterial.uniforms.uTheme.value = themeValue.current;
       layerMaterial.uniforms.uMotionScale.value = uniforms.uMotionScale.value;
-      layerMaterial.uniforms.uPointer.value.copy(uniforms.uPointer.value);
       layerMaterial.uniforms.uFlowDirection.value =
         uniforms.uFlowDirection.value;
       layerMaterial.uniforms.uFlowEnergy.value = uniforms.uFlowEnergy.value;
@@ -1331,6 +1157,7 @@ export default function River({
               depthTest={false}
               side={DoubleSide}
               blending={AdditiveBlending}
+              fog
               toneMapped
             />
           </mesh>
@@ -1351,6 +1178,7 @@ export default function River({
               depthTest={false}
               side={DoubleSide}
               blending={NormalBlending}
+              fog
               toneMapped
             />
           </mesh>
@@ -1371,6 +1199,7 @@ export default function River({
               depthTest={false}
               side={DoubleSide}
               blending={NormalBlending}
+              fog
               toneMapped
             />
           </mesh>

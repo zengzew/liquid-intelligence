@@ -10,7 +10,6 @@ import {
 } from "three";
 import { JOURNEY_CHAPTERS, getJourneyChapterPresence } from "../chapters";
 import {
-  createCausticMaterial,
   createLiquidRibbonMaterial,
   createRibbonGeometry,
   dampThemeMix,
@@ -122,32 +121,14 @@ export default function ConfluenceWorld({
     },
     [],
   );
-  const mergeMaterial = useMemo(
-    () =>
-      createCausticMaterial({
-        nightColor: "#91a4a1",
-        morningColor: "#b29872",
-        strength: 0.26,
-        phase: 4.1,
-      }),
-    [],
-  );
-
   useEffect(
     () => () => {
       leftGeometry.dispose();
       rightGeometry.dispose();
       leftMaterial.dispose();
       rightMaterial.dispose();
-      mergeMaterial.dispose();
     },
-    [
-      leftGeometry,
-      leftMaterial,
-      mergeMaterial,
-      rightGeometry,
-      rightMaterial,
-    ],
+    [leftGeometry, leftMaterial, rightGeometry, rightMaterial],
   );
 
   useFrame(({ clock }, delta) => {
@@ -170,13 +151,6 @@ export default function ConfluenceWorld({
       time,
       motionScale: reducedMotion ? 0.16 : 1,
     });
-    updateLiquidMaterial(mergeMaterial, {
-      presence: presence * 0.88,
-      themeMix: mix,
-      time,
-      motionScale: 0,
-    });
-
     if (groupRef.current) {
       groupRef.current.visible = presence > 0.006;
     }
@@ -201,15 +175,6 @@ export default function ConfluenceWorld({
         frustumCulled={false}
         renderOrder={5}
       />
-      <mesh
-        position={tributaries.merge}
-        rotation={[-Math.PI / 2, 0, 0]}
-        scale={[15, 14, 1]}
-        material={mergeMaterial}
-        renderOrder={4}
-      >
-        <planeGeometry args={[1, 1]} />
-      </mesh>
       <pointLight
         ref={lightRef}
         position={[
