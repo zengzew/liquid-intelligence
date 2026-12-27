@@ -311,12 +311,12 @@ export default function CameraRig({ curve, progressRef }: CameraRigProps) {
   const cameraTarget = useRef(new Vector3());
   const cameraDirection = useRef(new Vector3());
   const pointerOffset = useRef(new Vector3());
-  const scrollMomentum = useRef(0);
   const lastTelemetryAt = useRef(-1);
-  const reducedMotion = useMemo(
+  const allowParallax = useMemo(
     () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      window.matchMedia(
+        "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
+      ),
     [],
   );
   const shotsByViewport = useMemo(
@@ -333,36 +333,22 @@ export default function CameraRig({ curve, progressRef }: CameraRigProps) {
     const shots = mobile ? shotsByViewport.mobile : shotsByViewport.desktop;
     const shot = shots(progress, cameraPosition.current, cameraTarget.current);
 
-    const pointerScale = mobile ? 0.08 : 0.26;
+    const pointerScale = allowParallax.matches ? 0.2 : 0;
     pointerOffset.current.x = MathUtils.damp(
       pointerOffset.current.x,
-      reducedMotion ? 0 : pointer.x * pointerScale,
+      pointer.x * pointerScale,
       3.8,
       delta,
     );
     pointerOffset.current.y = MathUtils.damp(
       pointerOffset.current.y,
-      reducedMotion ? 0 : pointer.y * pointerScale * 0.32,
+      pointer.y * pointerScale * 0.32,
       3.8,
       delta,
     );
-    const momentumTarget = reducedMotion
-      ? 0
-      : MathUtils.clamp(progressRef.current.velocity * 0.58, -1, 1);
-    scrollMomentum.current = MathUtils.damp(
-      scrollMomentum.current,
-      momentumTarget,
-      Math.abs(momentumTarget) > Math.abs(scrollMomentum.current) ? 7.5 : 2.4,
-      delta,
-    );
-
     camera.position.copy(cameraPosition.current).add(pointerOffset.current);
-    camera.position.x -= scrollMomentum.current * 0.14;
-    camera.position.y += Math.abs(scrollMomentum.current) * 0.07;
-    camera.position.z += scrollMomentum.current * 0.34;
     cameraTarget.current.x += pointerOffset.current.x * 0.45;
     cameraTarget.current.y += pointerOffset.current.y * 0.56;
-    cameraTarget.current.y += scrollMomentum.current * 0.08;
 
     if (clock.elapsedTime - lastTelemetryAt.current > 0.25) {
       cameraDirection.current.copy(cameraTarget.current).sub(camera.position);
@@ -389,14 +375,10 @@ export default function CameraRig({ curve, progressRef }: CameraRigProps) {
     }
 
     camera.lookAt(cameraTarget.current);
-    camera.rotateZ(
-      shot.roll +
-        (reducedMotion ? 0 : pointer.x) * (mobile ? 0.0008 : 0.0018) +
-        scrollMomentum.current * 0.005,
-    );
+    camera.rotateZ(shot.roll + pointerOffset.current.x * 0.006);
 
     if (camera instanceof PerspectiveCamera) {
-      const nextFov = shot.fov + Math.abs(scrollMomentum.current) * 0.42;
+      const nextFov = shot.fov;
 
       // Shift the lens, keeping the authored downstream pitch and heading.
       const shift = -size.width * shot.offset;

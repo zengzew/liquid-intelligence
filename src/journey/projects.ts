@@ -5,7 +5,7 @@ export type Project = {
   summary: string;
   story: string;
   tools: string[];
-  artwork: "pages" | "cards" | "drop" | { image: string };
+  artwork?: { image: string };
   link?: { label: string; url: string };
 };
 
@@ -20,7 +20,6 @@ export const projects: Project[] = [
     story:
       "I wanted to hear two people talk through the ideas in a book. BookCast turns the text into a dialogue and produces an MP3 I can take with me.",
     tools: ["LangGraph", "FastAPI", "React"],
-    artwork: "pages",
   },
   {
     id: "xiaobaiking",
@@ -31,7 +30,6 @@ export const projects: Project[] = [
     story:
       "Every phone has its own view of the game. I worked on keeping them in sync so everyone moves to the next round together.",
     tools: ["WeChat Mini Program", "Real-time sync"],
-    artwork: "cards",
   },
 ];
 

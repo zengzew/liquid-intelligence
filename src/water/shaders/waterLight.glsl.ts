@@ -5,18 +5,6 @@ import atmosphereGlsl from "../../experience/atmosphere.glsl";
 const waterLightGlsl = /* glsl */ `
   ${atmosphereGlsl}
 
-  uniform vec4 uImpact;
-  vec2 impactSlope(vec2 position, float time) {
-    float age = time - uImpact.w;
-    if (age < 0.0 || age > 2.25) return vec2(0.0);
-    vec2 offset = (position - uImpact.xy) / uImpact.z;
-    float radius = length(offset);
-    float phase = radius - age * 2.4;
-    float wave = sin(phase * 15.0) * exp(-phase * phase * 2.4);
-    return 0.26 * offset / max(radius, 0.001) * wave *
-           smoothstep(0.0, 0.095, age) * (1.0 - smoothstep(0.0, 2.25, age));
-  }
-
   vec2 waterSlope(sampler2D normals, vec2 p, float time) {
     vec2 drift = vec2(0.0, time);
     // Cross winds break up the normal texture's repeat on the open sea.

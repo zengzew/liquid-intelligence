@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import LiquidExperience from "./experience/LiquidExperience";
 import type { JourneyProgress } from "./experience/LiquidExperience";
 import JourneyNarrative from "./journey/JourneyNarrative";
@@ -13,7 +7,6 @@ import {
   JOURNEY_CHAPTERS,
   getActiveJourneyChapter,
   getJourneyChapterTextPresence,
-  type JourneyChapter,
 } from "./journey/chapters";
 import MaterialDebugPanel from "./MaterialDebugPanel";
 import {
@@ -81,20 +74,6 @@ function getInitialDebugState() {
   }
 
   return new URLSearchParams(window.location.search).get("debug") === "water";
-}
-
-const SCROLL_SNAP_IDLE_MS = 240;
-const SCROLL_SNAP_RANGE = 0.032;
-const SCROLL_SNAP_TOLERANCE = 0.0015;
-
-function getNearestChapterFocus(progress: number) {
-  return JOURNEY_CHAPTERS.reduce<number>(
-    (nearest, chapter) =>
-      Math.abs(chapter.focus - progress) < Math.abs(nearest - progress)
-        ? chapter.focus
-        : nearest,
-    JOURNEY_CHAPTERS[0].focus,
-  );
 }
 
 export default function App() {
@@ -213,60 +192,30 @@ export default function App() {
       return;
     }
 
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const coarsePointer = window.matchMedia("(pointer: coarse)");
     let frameId = 0;
-    let snapTimer = 0;
     let previousTime = performance.now();
+    let paintedProgress = -1;
 
-    const getScrollRange = () =>
+    const scrollRange = () =>
       Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
 
-    const getRawScrollProgress = () =>
-      Math.min(1, Math.max(0, window.scrollY / getScrollRange()));
+    // A deep link starts the journey at its native scroll position. Only
+    // capture and material review need to hold a fixed frame.
+    if (initialProgress !== null && !debugWater && !captureMode) {
+      window.scrollTo({
+        top: initialProgress * scrollRange(),
+        behavior: "instant",
+      });
+      progressOverrideRef.current = null;
+      setProgressOverride(null);
+    }
 
     const updateTarget = () => {
-      if (progressOverrideRef.current !== null) {
-        progressRef.current.target = progressOverrideRef.current;
-        return;
-      }
-
-      progressRef.current.target = getRawScrollProgress();
-    };
-
-    const snapToNearestChapter = (direction: number) => {
-      if (progressOverrideRef.current !== null) {
-        return;
-      }
-
-      const progress = getRawScrollProgress();
-      const destination = getNearestChapterFocus(progress);
-
-      if (Math.abs(destination - progress) <= SCROLL_SNAP_TOLERANCE) {
-        progressRef.current.target = destination;
-        return;
-      }
-
-      // A short wheel step away from a chapter must not pull the camera back.
-      const remaining = (destination - progress) * direction;
-      if (remaining <= 0 || remaining > SCROLL_SNAP_RANGE) return;
-
-      window.scrollTo({
-        top: destination * getScrollRange(),
-        behavior: reducedMotion ? "auto" : "smooth",
-      });
-    };
-
-    const handleScroll = () => {
-      const previous = progressRef.current.target;
-      updateTarget();
-      const direction = Math.sign(progressRef.current.target - previous);
-      window.clearTimeout(snapTimer);
-      snapTimer = window.setTimeout(
-        () => snapToNearestChapter(direction),
-        SCROLL_SNAP_IDLE_MS,
-      );
+      progressRef.current.target =
+        progressOverrideRef.current ??
+        Math.min(1, Math.max(0, window.scrollY / scrollRange()));
     };
 
     const renderProgress = (time: number) => {
@@ -277,17 +226,14 @@ export default function App() {
       const previousProgress = progressRef.current.current;
       const targetProgress = progressRef.current.target;
       const response =
-        reducedMotion || progressOverrideRef.current !== null
+        reducedMotion.matches || progressOverrideRef.current !== null
           ? 1
-          : 1 - Math.exp(-delta * 9.5);
+          : 1 - Math.exp(-delta * (coarsePointer.matches ? 18 : 12));
 
       progressRef.current.current +=
         (targetProgress - progressRef.current.current) * response;
 
-      if (
-        Math.abs(targetProgress - progressRef.current.current) <
-        (reducedMotion ? 0.001 : 0.00005)
-      ) {
+      if (Math.abs(targetProgress - progressRef.current.current) < 0.00001) {
         progressRef.current.current = targetProgress;
       }
 
@@ -296,7 +242,10 @@ export default function App() {
       previousTime = time;
 
       const progress = progressRef.current.current;
-      runway.style.setProperty("--journey-progress", progress.toFixed(5));
+      frameId = window.requestAnimationFrame(renderProgress);
+      if (progress === paintedProgress) return;
+      paintedProgress = progress;
+
       runway.dataset.progress = progress.toFixed(3);
 
       for (const chapter of JOURNEY_CHAPTERS) {
@@ -310,7 +259,7 @@ export default function App() {
       const activeChapter = getActiveJourneyChapter(progress);
       runway.toggleAttribute(
         "data-between",
-        getJourneyChapterTextPresence(progress, activeChapter) < 0.12,
+        getJourneyChapterTextPresence(progress, activeChapter) === 0,
       );
 
       if (activeChapter.id !== activeChapterRef.current) {
@@ -318,22 +267,19 @@ export default function App() {
         setExpanded(false);
         setActiveChapterId(activeChapter.id);
       }
-
-      frameId = window.requestAnimationFrame(renderProgress);
     };
 
     updateTarget();
     frameId = window.requestAnimationFrame(renderProgress);
-    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("scroll", updateTarget, { passive: true });
     window.addEventListener("resize", updateTarget);
 
     return () => {
       window.cancelAnimationFrame(frameId);
-      window.clearTimeout(snapTimer);
-      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("scroll", updateTarget);
       window.removeEventListener("resize", updateTarget);
     };
-  }, []);
+  }, [captureMode, debugWater, initialProgress]);
 
   const nextTheme: ExperienceTheme = theme === "night" ? "morning" : "night";
 
@@ -352,32 +298,6 @@ export default function App() {
 
   const restoreTypography = () => setTypographyHidden(false);
 
-  const navigateToChapter = useCallback((chapter: JourneyChapter) => {
-    const scrollRange = Math.max(
-      1,
-      document.documentElement.scrollHeight - window.innerHeight,
-    );
-    if (progressOverrideRef.current !== null) {
-      window.scrollTo({
-        top: progressOverrideRef.current * scrollRange,
-        behavior: "instant",
-      });
-    }
-    progressOverrideRef.current = null;
-    setProgressOverride(null);
-
-    // Follow native scroll events throughout the glide. Assigning the final
-    // focus here would jump ahead and then reverse on the first scroll event.
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-
-    window.scrollTo({
-      top: chapter.focus * scrollRange,
-      behavior: reducedMotion ? "auto" : "smooth",
-    });
-  }, []);
-
   return (
     <main
       className="experience"
@@ -389,7 +309,6 @@ export default function App() {
     >
       <div className="canvas-shell" aria-hidden="true">
         <LiquidExperience
-          selection={selection}
           material={material}
           showJourneyWorlds={!debugWater}
           theme={theme}
@@ -413,12 +332,26 @@ export default function App() {
             aria-label={`Switch to ${nextTheme} mode`}
             onClick={() => setTheme(nextTheme)}
           >
-            <span className="theme-toggle__label">
-              {theme === "night" ? "Night" : "Morning"}
-            </span>
-            <span className="theme-toggle__orb" aria-hidden="true">
-              <span />
-            </span>
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.45"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <g className="theme-toggle__sun">
+                <circle cx="12" cy="12" r="4.25" />
+                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" />
+              </g>
+              <path
+                className="theme-toggle__moon"
+                d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"
+              />
+            </svg>
           </button>
         </header>
 
@@ -426,7 +359,6 @@ export default function App() {
           selection={selection}
           onNext={nextProject}
           activeChapterId={activeChapterId}
-          onNavigate={navigateToChapter}
         />
 
         <p className="sr-only" aria-live="polite" aria-atomic="true">
@@ -437,11 +369,6 @@ export default function App() {
           }
           .
         </p>
-
-        <div className="scroll-cue" aria-hidden="true">
-          <span>Scroll</span>
-          <span className="scroll-cue__line" />
-        </div>
       </div>
 
       {debugWater ? (

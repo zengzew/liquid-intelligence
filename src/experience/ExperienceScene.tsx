@@ -3,8 +3,6 @@ import type { MutableRefObject } from "react";
 import { CatmullRomCurve3, Vector3 } from "three";
 import type { ExperienceTheme } from "../App";
 import JourneyWorlds from "../journey/JourneyWorlds";
-import type { ProjectSelection } from "../journey/projects";
-import { useWaterSurface } from "../water/useWaterSurface";
 import River from "../water/River";
 import { createWaterNormalTexture } from "../water/waterNormals";
 import type { WaterMaterialVariant } from "../water/materialVariants";
@@ -13,7 +11,6 @@ import Environment from "./Environment";
 import type { JourneyProgress } from "./LiquidExperience";
 
 interface ExperienceSceneProps {
-  selection: ProjectSelection;
   material: WaterMaterialVariant;
   showJourneyWorlds: boolean;
   theme: ExperienceTheme;
@@ -42,14 +39,12 @@ function createRiverCurve() {
 }
 
 export default function ExperienceScene({
-  selection,
   material,
   showJourneyWorlds,
   theme,
   progressRef,
 }: ExperienceSceneProps) {
   const curve = useMemo(createRiverCurve, []);
-  const surface = useWaterSurface();
   const normals = useMemo(() => createWaterNormalTexture(), []);
   useEffect(() => () => normals.dispose(), [normals]);
 
@@ -57,7 +52,6 @@ export default function ExperienceScene({
     <>
       <Environment theme={theme} progressRef={progressRef} />
       <River
-        surface={surface}
         curve={curve}
         material={material}
         normalTexture={normals}
@@ -67,8 +61,6 @@ export default function ExperienceScene({
       />
       {showJourneyWorlds ? (
         <JourneyWorlds
-          surface={surface}
-          selection={selection}
           normals={normals}
           curve={curve}
           theme={theme}

@@ -10,13 +10,8 @@ import ConfluenceWorld from "./worlds/ConfluenceWorld";
 import OceanWorld from "./worlds/OceanWorld";
 import OriginWorld from "./worlds/OriginWorld";
 import StreamWorld from "./worlds/StreamWorld";
-import ProjectArtwork from "./ProjectArtwork";
-import type { ProjectSelection } from "./projects";
-import type { WaterSurface } from "../water/useWaterSurface";
 
 interface JourneyWorldsProps {
-  selection: ProjectSelection;
-  surface: WaterSurface;
   curve: CatmullRomCurve3;
   progressRef: MutableRefObject<JourneyProgress>;
   theme: ExperienceTheme;
@@ -24,8 +19,6 @@ interface JourneyWorldsProps {
 }
 
 export default function JourneyWorlds({
-  selection,
-  surface,
   curve,
   normals,
   progressRef,
@@ -68,8 +61,7 @@ export default function JourneyWorlds({
       <StreamWorld {...worldProps} />
       <RiverWorld {...worldProps} />
       <ConfluenceWorld {...worldProps} />
-      <OceanWorld {...worldProps} normals={normals} surface={surface} />
-      <ProjectArtwork {...worldProps} selection={selection} surface={surface} />
+      <OceanWorld {...worldProps} normals={normals} />
     </>
   );
 }

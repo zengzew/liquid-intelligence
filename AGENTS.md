@@ -128,8 +128,10 @@ complete one focused, high-impact iteration. Do not stop at recommendations
 when the task authorizes implementation, and do not redesign unrelated systems
 without evidence.
 
-Never reset, clean, discard, or overwrite existing work. Do not commit, push,
-or deploy unless the user explicitly requests it.
+Never reset, clean, discard, or overwrite existing work. After each completed
+change, validate it, commit the task's changes, and push to `origin/main`
+unless the user asks otherwise. Verify the remote commit. Only trigger a
+separate deployment when explicitly requested.
 
 ## Acceptance Standard
 

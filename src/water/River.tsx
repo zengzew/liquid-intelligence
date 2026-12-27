@@ -23,7 +23,6 @@ import {
 import type { ExperienceTheme } from "../App";
 import type { JourneyProgress } from "../experience/LiquidExperience";
 import type { WaterMaterialVariant } from "./materialVariants";
-import { SPRING_AT, springPhase, type WaterSurface } from "./useWaterSurface";
 import {
   createRiverGeometry,
   createRiverSkirtGeometry,
@@ -41,7 +40,6 @@ import oceanTransitionGlsl from "./shaders/oceanTransition.glsl";
 import waterLightGlsl from "./shaders/waterLight.glsl";
 
 interface RiverProps {
-  surface: WaterSurface;
   curve: CatmullRomCurve3;
   material: WaterMaterialVariant;
   normalTexture: Texture;
@@ -215,7 +213,6 @@ function createThreeWater(
 }
 
 export default function River({
-  surface,
   curve,
   material: materialVariant,
   normalTexture,
@@ -267,8 +264,6 @@ export default function River({
     () => ({
       ...UniformsUtils.clone(UniformsLib.fog),
       uTime: { value: 0 },
-      uSpring: { value: curve.getPointAt(SPRING_AT) },
-      uPulse: { value: 0 },
       uReveal: { value: getRevealFrontier(0) },
       uProgress: { value: 0 },
       uTheme: { value: theme === "morning" ? 1 : 0 },
@@ -277,7 +272,7 @@ export default function River({
       uFlowEnergy: { value: 0 },
       uFlowPhase: { value: 0 },
     }),
-    [reducedMotion, curve],
+    [reducedMotion],
   );
   const nightReflectionUniforms = useMemo(
     () => ({
@@ -466,9 +461,6 @@ export default function River({
 
   const configurePhysicalShader = useCallback(
     (shader: WebGLProgramParametersWithUniforms) => {
-      shader.uniforms.uSpring = uniforms.uSpring;
-      shader.uniforms.uPulse = uniforms.uPulse;
-      Object.assign(shader.uniforms, surface);
       shader.uniforms.uWaterTime = uniforms.uTime;
       shader.uniforms.uReveal = uniforms.uReveal;
       shader.uniforms.uProgress = uniforms.uProgress;
@@ -492,8 +484,7 @@ export default function River({
           attribute float aAcross;
           varying float vRiverLongitudinal;
           varying float vRiverAcross;
-          varying vec3 vRiverWorldPosition;
-          varying vec4 vRiverClip;`,
+          varying vec3 vRiverWorldPosition;`,
         )
         .replace(
           "#include <begin_vertex>",
@@ -573,8 +564,7 @@ export default function River({
         `vRiverWorldPosition = (
           modelMatrix * vec4(transformed, 1.0)
         ).xyz;
-        #include <project_vertex>
-        vRiverClip = gl_Position;`,
+        #include <project_vertex>`,
       );
 
       shader.fragmentShader = shader.fragmentShader
@@ -585,11 +575,6 @@ export default function River({
           uniform float uReveal;
           uniform float uProgress;
           uniform float uTheme;
-          uniform vec3 uSpring;
-          uniform float uPulse;
-          uniform vec4 uPool;
-          uniform sampler2D uReflection;
-          varying vec4 vRiverClip;
           uniform float uFlowEnergy;
           uniform float uFlowPhase;
           varying float vRiverLongitudinal;
@@ -612,20 +597,6 @@ export default function River({
           float flowTime = uWaterTime + uFlowPhase * 3.5;
           vec2 currentSlope = waterSlope(normalMap, flow, flowTime);
           currentSlope *= 1.0 + 0.3 * uFlowEnergy;
-          // A pulse propagates out from the spring and catches the key light.
-          vec2 radius = vRiverWorldPosition.xz - uSpring.xz;
-          float d = length(radius);
-          float pulse = uPulse * 1.8;
-          float wave = d - pulse + currentSlope.x * 0.14;
-          float envelope = exp(-10.0 * wave * wave - 1.58 * d) *
-            smoothstep(0.0, 0.14, pulse) * smoothstep(0.0, 0.08, d);
-          currentSlope *= 1.0 - 0.68 * exp(-d * d * 1.9);
-          currentSlope += radius / max(d, 0.001) * sin(wave * 33.0) * envelope * 0.25;
-          vec2 poolOffset = (vRiverWorldPosition.xz - uPool.xy) / uPool.z;
-          float poolDistance = length(poolOffset);
-          float calm = (1.0 - smoothstep(0.3, 1.7, poolDistance)) * uPool.w;
-          currentSlope *= 1.0 - calm * 0.72;
-          currentSlope += impactSlope(vRiverWorldPosition.xz, uWaterTime);
           normal = normalize(mat3(viewMatrix) * vec3(currentSlope.x, 1.0, currentSlope.y));`,
         )
         .replace(
@@ -644,25 +615,12 @@ export default function River({
           river = mix(river, skyLight(valleyRay, uTheme), mist);
           float beam = gorgeLight(valleyRay, uProgress);
           river += lightColor(uTheme) * beam * (0.21 + 0.32 * abs(currentSlope.y) + 0.08 * mist);
-          if (uPool.w > 0.0) {
-            vec2 screen = vRiverClip.xy / vRiverClip.w * 0.5 + 0.5;
-            vec2 ripple = currentSlope * vec2(0.101, 0.29);
-            vec4 image = texture2D(uReflection, screen + ripple);
-            vec3 reflected = sRGBTransferOETF(image).rgb;
-            float fresnel = 1.0 - smoothstep(0.075, 0.5, -valleyRay.y);
-            river = mix(river, reflected, image.a * (0.21 + 0.38 * fresnel) * uPool.w);
-            float ring = poolDistance - currentSlope.y * 0.17;
-            float wake = sin(46.0 * ring - uWaterTime * 2.4) * 0.5 + 0.5;
-            vec3 pearl = mix(vec3(0.64, 0.93, 1.0), vec3(1.0, 0.82, 0.48), uTheme);
-            river += pearl * calm * (0.045 + 0.38 * pow(wake, 14.0)) *
-              exp(-abs(ring - 0.58) * 5.5);
-          }
           river += (grain(gl_FragCoord.xy) - 0.5) * 0.014;
           gl_FragColor = sRGBTransferEOTF(vec4(river, reveal * (1.0 - openWater)));`,
         )
         .replace("#include <fog_fragment>", "");
     },
-    [uniforms, withBanks, surface],
+    [uniforms, withBanks],
   );
 
   useEffect(
@@ -767,7 +725,6 @@ export default function River({
     );
 
     uniforms.uTime.value = reducedMotion ? 0 : clock.elapsedTime;
-    uniforms.uPulse.value = springPhase(uniforms.uTime.value);
     uniforms.uProgress.value = progress;
     uniforms.uReveal.value = getRevealFrontier(progress);
     uniforms.uTheme.value = themeValue.current;

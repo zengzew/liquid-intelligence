@@ -8,7 +8,6 @@ import {
   type Texture,
 } from "three";
 import waterLightGlsl from "../../water/shaders/waterLight.glsl";
-import type { WaterSurface } from "../../water/useWaterSurface";
 import { dampThemeMix, type LiquidWorldProps } from "./shared";
 
 const oceanVertex = /* glsl */ `
@@ -48,7 +47,6 @@ const oceanFragment = /* glsl */ `
     vec2 slope = waterSlope(uNormals, p, uTime);
     vec3 normal = normalize(cross(dFdx(vSea), dFdy(vSea)));
     slope += normal.xz * 0.52;
-    slope += impactSlope(vSea.xz, uTime);
     vec3 color = waterLight(ray, slope, p, 0.0, 1.0, uTime, uTheme);
     vec3 haze = skyLight(ray, uTheme);
     color = mix(color, haze, 0.58 * smoothstep(24.0, 190.0, reach));
@@ -59,23 +57,21 @@ const oceanFragment = /* glsl */ `
 `;
 
 export default function OceanWorld({
-  surface,
   normals,
   progressRef,
   reducedMotion,
   theme,
-}: LiquidWorldProps & { normals: Texture; surface: WaterSurface }) {
+}: LiquidWorldProps & { normals: Texture }) {
   const mesh = useRef<Mesh<PlaneGeometry, ShaderMaterial>>(null);
   const themeMix = useRef(theme === "morning" ? 1 : 0);
   const initialUniforms = useMemo(
     () => ({
       uNormals: { value: normals },
-      uImpact: surface.uImpact,
       uTime: { value: 0 },
       uTheme: { value: themeMix.current },
       uAdvance: { value: 0 },
     }),
-    [normals, surface],
+    [normals],
   );
 
   useFrame(({ clock }, delta) => {

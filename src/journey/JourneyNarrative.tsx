@@ -1,64 +1,10 @@
-import type { CSSProperties } from "react";
 import { projects, type ProjectSelection } from "./projects";
-import {
-  JOURNEY_CHAPTERS,
-  type JourneyChapter,
-  type JourneyChapterId,
-} from "./chapters";
+import { JOURNEY_CHAPTERS, type JourneyChapterId } from "./chapters";
 
 interface JourneyNarrativeProps {
   selection: ProjectSelection;
   onNext: () => void;
   activeChapterId: JourneyChapterId;
-  onNavigate: (chapter: JourneyChapter) => void;
-}
-
-function ChapterIndex({
-  activeChapterId,
-  onNavigate,
-}: Pick<JourneyNarrativeProps, "activeChapterId" | "onNavigate">) {
-  return (
-    <nav className="journey-index" aria-label="Journey chapters">
-      <span className="journey-index__start" aria-hidden="true">
-        01
-      </span>
-      <span className="journey-index__track" aria-hidden="true">
-        <span className="journey-index__progress" />
-      </span>
-
-      <ol>
-        {JOURNEY_CHAPTERS.map((chapter) => {
-          const isActive = chapter.id === activeChapterId;
-          const style = {
-            "--chapter-position": chapter.focus,
-          } as CSSProperties;
-
-          return (
-            <li key={chapter.id} style={style}>
-              <button
-                type="button"
-                aria-current={isActive ? "step" : undefined}
-                aria-label={`Go to ${chapter.label}, chapter ${chapter.index + 1} of ${JOURNEY_CHAPTERS.length}`}
-                onClick={() => onNavigate(chapter)}
-              >
-                <span className="journey-index__dot" aria-hidden="true" />
-                <span className="journey-index__number" aria-hidden="true">
-                  {String(chapter.index + 1).padStart(2, "0")}
-                </span>
-                <span className="journey-index__label" aria-hidden="true">
-                  {chapter.label}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-
-      <span className="journey-index__end" aria-hidden="true">
-        05
-      </span>
-    </nav>
-  );
 }
 
 function ProjectStory({
@@ -66,14 +12,15 @@ function ProjectStory({
   selection,
   activeChapterId,
   onNext,
-}: Pick<JourneyNarrativeProps, "activeChapterId" | "selection" | "onNext"> & {
+}: JourneyNarrativeProps & {
   chapter: (typeof JOURNEY_CHAPTERS)[2] | (typeof JOURNEY_CHAPTERS)[3];
 }) {
   const branch = chapter.id === "confluence";
   const project = projects[branch ? selection.branch : 0];
+  if (!project) return null;
+
   const active = activeChapterId === chapter.id;
   const expanded = active && selection.expanded;
-  const canCycle = branch && projects.length > 2;
   const titleId = chapter.id + "-title";
   const bodyId = chapter.id + "-body";
   return (
@@ -83,171 +30,120 @@ function ProjectStory({
       aria-hidden={!active}
       inert={!active}
     >
-      <p className="chapter__label">
-        0{chapter.index + 1}
-        {project && (
-          <>
-            <span>{chapter.label}</span>
-            <span>{project.discipline}</span>
-          </>
-        )}
-      </p>
-      {project ? (
-        <>
-          <h2 id={titleId} className="work__title" key={project.id}>
+      <p className="chapter__label">{project.discipline}</p>
+      <div className="work__heading">
+        <h2 id={titleId} key={project.id}>
+          <button
+            className="work__toggle"
+            type="button"
+            aria-controls={bodyId}
+            aria-label={`${expanded ? "Collapse" : "Read"} ${project.title} story`}
+            aria-expanded={expanded}
+            onClick={selection.toggle}
+          >
             {project.title}
-          </h2>
-          <div className="work__info">
-            <div
-              className="work__copy"
-              id={bodyId}
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              <p key={project.id + expanded}>
-                {expanded ? project.story : project.summary}
-              </p>
-              {expanded && (
-                <p className="work__tools">{project.tools.join("   ·   ")}</p>
-              )}
-            </div>
-            <div className="work__actions">
-              <button
-                type="button"
-                aria-controls={bodyId}
-                aria-expanded={expanded}
-                onClick={selection.toggle}
-              >
-                {expanded ? "Show less" : "Project story"}
-                <span className="work__plus" aria-hidden="true" />
-              </button>
-              {expanded && project.link && (
-                <a href={project.link.url} rel="noreferrer" target="_blank">
-                  {project.link.label} <span aria-hidden="true">↗</span>
-                </a>
-              )}
-              {canCycle && (
-                <button type="button" onClick={onNext}>
-                  Next work
-                  <svg
-                    width="22"
-                    height="12"
-                    viewBox="0 0 22 12"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M0 6h20M15 1l5 5-5 5"
-                      fill="none"
-                      stroke="currentColor"
-                    />
-                  </svg>
-                </button>
-              )}
-            </div>
-          </div>
-        </>
-      ) : (
-        <h2 id={titleId}>{chapter.label}</h2>
+            <span className="work__plus" aria-hidden="true" />
+          </button>
+        </h2>
+        {branch && projects.length > 2 && (
+          <button
+            type="button"
+            className="icon-action"
+            aria-label="Next work"
+            onClick={onNext}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12h18m-7-7 7 7-7 7" />
+            </svg>
+          </button>
+        )}
+      </div>
+      {expanded && project.artwork && (
+        <img
+          className="work__image"
+          src={project.artwork.image}
+          alt={project.title}
+        />
       )}
+      <div
+        className="work__info"
+        id={bodyId}
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        <p aria-hidden={expanded}>{project.summary}</p>
+        <div aria-hidden={!expanded} inert={!expanded}>
+          <p>{project.story}</p>
+          <p className="work__tools">{project.tools.join("   ·   ")}</p>
+          {project.link && (
+            <a
+              className="icon-action"
+              href={project.link.url}
+              aria-label={project.link.label}
+              rel="noreferrer"
+              target="_blank"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 19 19 5M6 5h13v13" />
+              </svg>
+            </a>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
 
-export default function JourneyNarrative({
-  selection,
-  onNext,
-  activeChapterId,
-  onNavigate,
-}: JourneyNarrativeProps) {
-  const oceanIsActive = activeChapterId === "ocean";
-
+export default function JourneyNarrative(props: JourneyNarrativeProps) {
+  const oceanIsActive = props.activeChapterId === "ocean";
   return (
     <>
-      <ChapterIndex activeChapterId={activeChapterId} onNavigate={onNavigate} />
-
       <section
         className="chapter chapter--origin"
         aria-labelledby="origin-title"
-        aria-hidden={activeChapterId !== "origin"}
+        aria-hidden={props.activeChapterId !== "origin"}
       >
-        <p className="chapter__label">Liquid Intelligence</p>
         <h1 id="origin-title">
           <span>Intelligence</span>
           <span>is alive.</span>
         </h1>
-        <p className="chapter__role">Zane · Software Engineer</p>
-        <p className="chapter__body">
-          I build AI tools, multiplayer games
-          <br />
-          and interactive worlds in Shanghai.
-        </p>
+        <p className="chapter__role">Software Engineer · Shanghai</p>
       </section>
 
-      <section
-        className="chapter chapter--stream"
-        aria-labelledby="stream-title"
-        aria-hidden={activeChapterId !== "stream"}
-      >
-        <p className="chapter__label">
-          02 <span>Source</span>
-        </p>
-        <h2 id="stream-title">
-          One small <em>question.</em>
-        </h2>
-        <p className="chapter__body">
-          Could scrolling feel like following a river? I drew a curve and put a
-          camera at its source.
-        </p>
-      </section>
-
-      <ProjectStory
-        chapter={JOURNEY_CHAPTERS[2]}
-        selection={selection}
-        activeChapterId={activeChapterId}
-        onNext={onNext}
-      />
-      <ProjectStory
-        chapter={JOURNEY_CHAPTERS[3]}
-        selection={selection}
-        activeChapterId={activeChapterId}
-        onNext={onNext}
-      />
+      <ProjectStory chapter={JOURNEY_CHAPTERS[2]} {...props} />
+      <ProjectStory chapter={JOURNEY_CHAPTERS[3]} {...props} />
 
       <section
         className="chapter chapter--ocean"
         aria-labelledby="ocean-title"
         aria-hidden={!oceanIsActive}
+        inert={!oceanIsActive}
       >
-        <div className="chapter__intro">
-          <p className="chapter__label">
-            05 <span>Ocean</span>
-          </p>
-          <h2 id="ocean-title">Let’s talk.</h2>
-          <p className="chapter__body">Have a project in mind?</p>
+        <h2 id="ocean-title">Let’s talk.</h2>
+        <div className="chapter__links">
           <a
-            className="ocean-email"
+            className="icon-action"
             href="mailto:wzengze@163.com"
-            tabIndex={oceanIsActive ? 0 : -1}
+            aria-label="Email wzengze@163.com"
+            title="wzengze@163.com"
           >
-            wzengze@163.com <span aria-hidden="true">↗</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="2.25" y="4.5" width="19.5" height="15" rx="2" />
+              <path d="m3 6 8 6.2a1.6 1.6 0 0 0 2 0L21 6" />
+            </svg>
           </a>
-        </div>
-        <div className="ocean-manifesto" aria-label="The current continues.">
-          <span>The current</span>
-          <em>continues.</em>
-        </div>
-        <div className="chapter__links contact-rail" aria-label="Contact links">
           <a
+            className="icon-action"
             href="https://github.com/zengzew"
             target="_blank"
             rel="noreferrer"
-            tabIndex={oceanIsActive ? 0 : -1}
+            aria-label="GitHub profile"
+            title="GitHub"
           >
-            GitHub
-            <span aria-hidden="true">↗</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 21v-2.5c-3 .9-4.3-.2-5-1.7-.4-.9-1-1.5-1.8-1.8M9 18.5c0-1.1.1-1.9.9-2.6-4.4-.5-7-2.5-7-6.4 0-1.6.6-3 1.7-4.1-.4-1.3-.2-2.6.1-3.4 1.5 0 3.1.8 4.1 1.5a13 13 0 0 1 6.4 0c1-.7 2.6-1.5 4.1-1.5.3.8.5 2.1.1 3.4a5.8 5.8 0 0 1 1.7 4.1c0 3.9-2.6 5.9-7 6.4.8.7.9 1.6.9 2.8V21" />
+            </svg>
           </a>
-
-          <span className="contact-rail__location">Shanghai, China</span>
         </div>
       </section>
     </>
