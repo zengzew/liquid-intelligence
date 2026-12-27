@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Color, MathUtils, type Group, type PointLight } from "three";
 import { JOURNEY_CHAPTERS, getJourneyChapterPresence } from "../chapters";
+import { SPRING_AT, springPhase } from "../../water/useWaterSurface";
+import { Droplet } from "../artwork/Droplet";
 import {
   createLiquidRibbonMaterial,
   createRibbonGeometry,
@@ -21,6 +23,16 @@ export default function OriginWorld({
   theme,
 }: LiquidWorldProps) {
   const groupRef = useRef<Group>(null);
+  const bead = useRef<Group>(null);
+  const source = useMemo(() => curve.getPointAt(SPRING_AT), [curve]);
+  const glass = useMemo(
+    () => ({
+      uDay: { value: 0 },
+      uOpen: { value: 0 },
+      uTime: { value: 0 },
+    }),
+    [],
+  );
   const lightRef = useRef<PointLight>(null);
   const themeMix = useRef(theme === "morning" ? 1 : 0);
   const sourcePosition = useMemo(
@@ -64,6 +76,17 @@ export default function OriginWorld({
     const presence = getJourneyChapterPresence(progress, JOURNEY_CHAPTERS[0]);
     const mix = dampThemeMix(themeMix, theme, reducedMotion, delta);
     const time = reducedMotion ? 0 : clock.elapsedTime;
+    if (bead.current) {
+      const t = springPhase(time);
+      const arc = 4 * t * (1 - t);
+      const radius = 0.225 * MathUtils.smoothstep(arc, 0, 0.42) * presence;
+      glass.uTime.value = time;
+      glass.uDay.value = mix;
+      bead.current.position.copy(source);
+      bead.current.position.y += 1.18 * arc;
+      bead.current.scale.set(radius, radius * (1.42 - arc * 0.48), radius);
+      bead.current.visible = radius > 0.001;
+    }
 
     updateLiquidMaterial(sourceMaterial, {
       presence: presence * 0.95,
@@ -83,19 +106,24 @@ export default function OriginWorld({
   });
 
   return (
-    <group ref={groupRef}>
-      <mesh
-        geometry={sourceGeometry}
-        material={sourceMaterial}
-        frustumCulled={false}
-        renderOrder={5}
-      />
+    <>
+      <group ref={groupRef}>
+        <group ref={bead}>
+          <Droplet uniforms={glass} spring />
+        </group>
+        <mesh
+          geometry={sourceGeometry}
+          material={sourceMaterial}
+          frustumCulled={false}
+          renderOrder={5}
+        />
+      </group>
       <pointLight
         ref={lightRef}
         position={[sourcePosition.x, sourcePosition.y + 1.65, sourcePosition.z]}
         distance={8}
         decay={2}
       />
-    </group>
+    </>
   );
 }

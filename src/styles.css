@@ -1,17 +1,18 @@
 :root {
   color-scheme: dark;
-  font-family:
+  --font-body:
     "Helvetica Neue", "Neue Haas Grotesk Text Pro", "Avenir Next", Arial,
     sans-serif;
+  font-family: var(--font-body);
   --font-display:
     "Bodoni 72", Didot, "Iowan Old Style", "Times New Roman", serif;
   font-synthesis: none;
   text-rendering: geometricPrecision;
-  --background: #050607;
-  --foreground: #ececea;
-  --muted: rgba(236, 236, 234, 0.58);
+  --background: #05111c;
+  --foreground: #f3f4ef;
+  --muted: rgba(239, 245, 242, 0.8);
   --hairline: rgba(236, 236, 234, 0.2);
-  --veil: rgba(2, 3, 3, 0.24);
+  --veil: rgba(3, 12, 21, 0.58);
   background: var(--background);
 }
 
@@ -19,9 +20,9 @@
   color-scheme: light;
   --background: #f5f2ec;
   --foreground: #282a2b;
-  --muted: rgba(40, 42, 43, 0.64);
+  --muted: rgba(31, 41, 44, 0.82);
   --hairline: rgba(40, 42, 43, 0.2);
-  --veil: rgba(245, 242, 236, 0.18);
+  --veil: rgba(255, 246, 228, 0.62);
 }
 
 * {
@@ -91,33 +92,18 @@ button {
 
 .canvas-shell::before {
   background:
-    linear-gradient(
-      90deg,
-      var(--background) 0%,
-      color-mix(in srgb, var(--background) 96%, transparent) 11%,
-      color-mix(in srgb, var(--background) 42%, transparent) 24%,
-      transparent 38%
-    ),
-    linear-gradient(
-      180deg,
-      transparent 68%,
-      color-mix(in srgb, var(--background) 26%, transparent) 82%,
-      color-mix(in srgb, var(--background) 78%, transparent) 100%
-    ),
     radial-gradient(
-      circle at 62% 48%,
-      transparent 28%,
-      color-mix(in srgb, var(--background) 8%, transparent) 68%,
-      color-mix(in srgb, var(--background) 32%, transparent) 100%
+      ellipse 55% 78% at 4% 42%,
+      color-mix(in srgb, var(--background) 92%, transparent),
+      color-mix(in srgb, var(--background) 62%, transparent) 42%,
+      transparent 88%
     ),
-    linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--veil) 62%, transparent),
-      transparent 32%,
-      transparent 86%,
-      color-mix(in srgb, var(--veil) 52%, transparent)
+    linear-gradient(0deg, var(--veil), transparent 22%),
+    radial-gradient(
+      ellipse 62% 88% at 55% 46%,
+      transparent 65%,
+      var(--veil) 120%
     );
-  mix-blend-mode: normal;
 }
 
 .canvas-shell::after {
@@ -138,7 +124,7 @@ button {
   --journey-progress: 0;
   --chapter-origin-presence: 1;
   --chapter-stream-presence: 0;
-  --chapter-bookcast-presence: 0;
+  --chapter-river-presence: 0;
   --chapter-confluence-presence: 0;
   --chapter-ocean-presence: 0;
   position: relative;
@@ -170,8 +156,8 @@ button {
 }
 
 .wordmark {
-  font-size: 10px;
-  font-weight: 400;
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1;
   letter-spacing: 0.58em;
   text-transform: uppercase;
@@ -183,11 +169,7 @@ button {
   margin: 0;
   opacity: var(--chapter-presence);
   pointer-events: none;
-  transform: translate3d(
-    0,
-    calc((1 - var(--chapter-presence)) * 24px),
-    0
-  );
+  transform: translate3d(0, calc((1 - var(--chapter-presence)) * 24px), 0);
   will-change: opacity, transform;
 }
 
@@ -213,22 +195,37 @@ button {
 }
 
 .chapter h2 {
-  max-width: 390px;
   font-family: var(--font-display);
-  font-size: clamp(34px, 3.45vw, 52px);
-  line-height: 0.98;
-  letter-spacing: 0.055em;
+  font-size: clamp(46px, 5.35vw, 88px);
+  line-height: 0.96;
+  letter-spacing: -0.037em;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .chapter__label,
-.chapter__role,
-.chapter__meta,
-.chapter__location {
-  font-size: 8px;
+.chapter__role {
+  font-size: 10px;
   font-weight: 500;
   line-height: 1.35;
-  letter-spacing: 0.3em;
+  letter-spacing: 0.23em;
   text-transform: uppercase;
+}
+
+.chapter__label span {
+  margin-left: 0.6em;
+}
+
+.chapter__label span + span::before {
+  display: inline-block;
+  width: 26px;
+  height: 1px;
+  margin: 0 14px 0 5px;
+  vertical-align: 0.32em;
+  background: currentColor;
+  opacity: 0.55;
+  content: "";
 }
 
 .chapter__label {
@@ -245,36 +242,25 @@ button {
   max-width: 390px;
   margin-top: 18px !important;
   color: var(--muted);
-  font-size: clamp(12px, 0.88vw, 13px);
+  font-size: clamp(14px, 1vw, 16px);
   font-weight: 400;
   line-height: 1.72;
   letter-spacing: 0.02em;
 }
 
-.chapter__meta {
-  margin-top: 28px !important;
-  color: color-mix(in srgb, var(--foreground) 66%, transparent);
-  line-height: 1.6;
-}
-
-.chapter__location {
-  margin-top: 40px !important;
-  color: var(--muted);
-}
-
 .chapter--origin {
   --chapter-presence: var(--chapter-origin-presence);
   top: 27vh;
-  left: clamp(156px, 12.5vw, 200px);
+  left: clamp(110px, 12.5vw, 220px);
   width: min(39vw, 560px);
 }
 
 .chapter--origin h1 {
   font-family: var(--font-display);
-  font-size: clamp(58px, 6.15vw, 92px);
+  font-size: clamp(56px, 7.15vw, 120px);
   font-weight: 300;
   line-height: 0.82;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.037em;
   text-transform: none;
 }
 
@@ -287,7 +273,7 @@ button {
   margin-left: 0.72em;
   font-size: 0.78em;
   font-style: italic;
-  letter-spacing: -0.055em;
+  letter-spacing: -0.044em;
 }
 
 .chapter--origin .chapter__label {
@@ -298,38 +284,145 @@ button {
   margin-top: 34px !important;
 }
 
+.chapter--stream,
+.work {
+  top: 30vh;
+  left: clamp(92px, 12.5vw, 220px);
+}
+
 .chapter--stream {
   --chapter-presence: var(--chapter-stream-presence);
-  top: 34vh;
-  left: clamp(82px, 8.5vw, 136px);
 }
 
-.chapter--bookcast {
-  --chapter-presence: var(--chapter-bookcast-presence);
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
+.chapter--stream h2 em {
+  display: block;
+  margin-left: 0.45em;
 }
 
-.chapter--bookcast .chapter__intro {
-  position: absolute;
-  top: 30vh;
-  left: clamp(82px, 8.5vw, 136px);
+.chapter--stream .chapter__body {
+  max-width: 300px;
+  margin-top: 28px !important;
+}
+
+.chapter--river {
+  --chapter-presence: var(--chapter-river-presence);
 }
 
 .chapter--confluence {
   --chapter-presence: var(--chapter-confluence-presence);
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
 }
 
-.chapter--confluence .chapter__intro {
+.work {
+  width: min(35vw, 530px);
+}
+
+.work__info {
+  max-width: 350px;
+  margin-top: 25px;
+}
+
+.work__copy {
+  color: var(--muted);
+  font-size: clamp(14px, 1.05vw, 16px);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.work__title,
+.work__copy p {
+  animation: surface 0.54s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes surface {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.work__copy .work__tools {
+  margin-top: 15px;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  white-space: pre-wrap;
+}
+
+.work__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 30px;
+  margin-top: 17px;
+}
+
+.work__actions > *,
+.ocean-email {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.work__actions > *::after,
+.ocean-email::after {
   position: absolute;
-  top: 31vh;
-  left: clamp(82px, 8.5vw, 136px);
+  right: 0;
+  bottom: 5px;
+  left: 0;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.42;
+  transition: opacity 0.3s;
+  content: "";
+}
+
+.work__actions > *:is(:hover, :focus-visible)::after,
+.ocean-email:is(:hover, :focus-visible)::after {
+  opacity: 1;
+}
+
+.work__plus {
+  position: relative;
+  width: 11px;
+  height: 1px;
+  background: currentColor;
+}
+
+.work__plus::after {
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  transform: rotate(90deg);
+  transition: transform 0.4s;
+  content: "";
+}
+
+[aria-expanded="true"] .work__plus::after {
+  transform: rotate(0deg);
+}
+
+.ocean-email {
+  font-size: 16px;
+  letter-spacing: 0.035em;
+  text-transform: none;
+}
+
+.scroll-runway[data-between] .chapter :is(a, button),
+.chapter[aria-hidden="true"] :is(a, button) {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .chapter--ocean {
@@ -356,7 +449,7 @@ button {
   font-size: clamp(42px, 4.2vw, 64px);
   font-weight: 300;
   line-height: 0.86;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.037em;
 }
 
 .ocean-manifesto::before {
@@ -379,217 +472,6 @@ button {
   font-style: italic;
 }
 
-.ocean-manifesto > small {
-  display: block;
-  margin-top: 27px;
-  color: var(--muted);
-  font-family: var(--font-body);
-  font-size: 7px;
-  font-style: normal;
-  font-weight: 500;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-}
-
-.project-current {
-  position: absolute;
-  top: 35vh;
-  right: clamp(72px, 8.2vw, 132px);
-  width: clamp(230px, 18vw, 286px);
-  color: var(--foreground);
-}
-
-.project-current__route {
-  position: absolute;
-  top: 18px;
-  right: calc(100% + 20px);
-  width: clamp(108px, 10vw, 154px);
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--hairline) 20%);
-  transform: rotate(-9deg);
-  transform-origin: right;
-}
-
-.project-current__route::before,
-.project-current__route::after,
-.current-story__route::before,
-.current-story__route::after {
-  position: absolute;
-  width: 7px;
-  height: 7px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  background: var(--background);
-  content: "";
-  transition:
-    color 1.2s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 1.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.project-current__route::before,
-.current-story__route::before {
-  top: 50%;
-  left: 0;
-  transform: translate(-50%, -50%);
-}
-
-.project-current__route::after,
-.current-story__route::after {
-  top: 50%;
-  right: 0;
-  width: 3px;
-  height: 3px;
-  border: 0;
-  background: currentColor;
-  transform: translate(50%, -50%);
-}
-
-.project-current__route span,
-.current-story__route span {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  width: 26%;
-  height: 1px;
-  background: currentColor;
-  box-shadow: 0 0 12px color-mix(in srgb, currentColor 48%, transparent);
-  transform: translateY(-50%);
-  transform-origin: left;
-  animation: current-signal 3.2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-}
-
-.project-current__story {
-  padding-top: 14px;
-  border-top: 1px solid var(--hairline);
-}
-
-.project-current h3,
-.current-story h3 {
-  margin: 0;
-  color: var(--foreground);
-  font-size: clamp(15px, 1.15vw, 18px);
-  font-weight: 400;
-  line-height: 1.2;
-  letter-spacing: 0.01em;
-}
-
-.project-current__eyebrow,
-.current-story__eyebrow {
-  margin: 0 0 12px !important;
-  color: var(--muted);
-  font-size: 7px !important;
-  font-weight: 500;
-  letter-spacing: 0.2em;
-  line-height: 1 !important;
-  text-transform: uppercase;
-}
-
-.project-current__body,
-.current-story > p:last-child {
-  margin: 18px 0 0;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.75;
-}
-
-.project-current__stack {
-  display: block;
-  margin-top: 20px;
-  color: var(--muted);
-  font-size: 7px;
-  font-weight: 500;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-
-.current-map {
-  position: absolute;
-  top: 25vh;
-  right: clamp(46px, 5vw, 80px);
-  left: clamp(410px, 34vw, 520px);
-  height: 40vh;
-}
-
-.current-story {
-  position: relative;
-  width: clamp(150px, 13vw, 205px);
-  padding-top: 14px;
-  border-top: 1px solid var(--hairline);
-}
-
-.current-story--left {
-  position: absolute;
-  top: 1vh;
-  left: 2%;
-}
-
-.current-story--right {
-  position: absolute;
-  top: 8vh;
-  right: 0;
-}
-
-.current-story--merge {
-  position: absolute;
-  top: 24vh;
-  left: 43%;
-  width: clamp(136px, 11vw, 175px);
-}
-
-.current-story__route {
-  position: absolute;
-  top: calc(100% + 18px);
-  width: clamp(72px, 7vw, 112px);
-  height: 1px;
-  background: linear-gradient(90deg, var(--hairline), transparent);
-  transform-origin: left;
-}
-
-.current-story--left .current-story__route {
-  left: 18%;
-  transform: rotate(24deg);
-}
-
-.current-story--right .current-story__route {
-  right: 24%;
-  background: linear-gradient(90deg, transparent, var(--hairline));
-  transform: rotate(154deg);
-  transform-origin: right;
-}
-
-.current-story--merge .current-story__route {
-  top: auto;
-  bottom: calc(100% + 14px);
-  left: 3px;
-  width: clamp(52px, 5vw, 76px);
-  transform: rotate(-62deg);
-}
-
-.current-story h3 {
-  font-size: clamp(13px, 1vw, 16px);
-}
-
-.current-story > p:last-child {
-  margin-top: 13px;
-  font-size: 9px;
-}
-
-@keyframes current-signal {
-  0%,
-  18% {
-    transform: translateY(-50%) scaleX(0);
-  }
-
-  48% {
-    transform: translateY(-50%) scaleX(1);
-  }
-
-  72%,
-  100% {
-    transform: translate(285%, -50%) scaleX(0);
-  }
-}
-
 .chapter__links {
   display: flex;
   align-items: center;
@@ -609,7 +491,7 @@ button {
 .contact-rail__location {
   margin-left: auto;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 500;
   letter-spacing: 0.28em;
   text-transform: uppercase;
@@ -672,7 +554,7 @@ button {
 }
 
 .theme-toggle__label {
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 500;
   letter-spacing: 0.26em;
   text-transform: uppercase;
@@ -719,10 +601,10 @@ button {
 .journey-index {
   top: 50%;
   left: clamp(24px, 4.3vw, 68px);
-  width: 116px;
+  width: 44px;
   height: clamp(220px, 38vh, 342px);
   transform: translateY(-50%);
-  font-size: 7px;
+  font-size: 9px;
   font-weight: 500;
   letter-spacing: 0.18em;
   pointer-events: auto;
@@ -771,8 +653,8 @@ button {
 .journey-index button {
   position: relative;
   display: block;
-  width: 116px;
-  height: 30px;
+  width: 44px;
+  height: 34px;
   padding: 0;
   border: 0;
   color: var(--muted);
@@ -839,11 +721,12 @@ button {
   gap: 12px;
   transform: translateX(-50%);
   color: var(--muted);
-  font-size: 7px;
+  font-size: 10px;
   font-weight: 500;
   letter-spacing: 0.28em;
   text-transform: uppercase;
-  opacity: clamp(0, calc(1 - var(--journey-progress) * 6), 0.82);
+  text-shadow: 0 1px 6px var(--background);
+  opacity: clamp(0, calc(1 - var(--journey-progress) * 6), 1);
   transition: color 1.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -1016,7 +899,33 @@ button {
   }
 }
 
-@media (max-width: 700px) {
+@media (min-width: 701px) and (max-width: 1080px) {
+  .work {
+    left: 10vw;
+    width: 37vw;
+  }
+
+  .chapter__label {
+    letter-spacing: 0.15em;
+  }
+
+  .ocean-manifesto {
+    right: 5vw;
+    width: 36vw;
+  }
+}
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .canvas-shell::before {
+    background:
+      radial-gradient(ellipse 85% 52% at 8% 28%, var(--veil), transparent 94%),
+      linear-gradient(
+        0deg,
+        color-mix(in srgb, var(--background) 86%, transparent),
+        transparent 19%
+      );
+  }
+
   .scroll-runway {
     height: 500svh;
     min-height: 2400px;
@@ -1069,18 +978,15 @@ button {
   }
 
   .journey-index button {
-    width: 38px;
-    height: 38px;
-    transform: translateX(-12px);
+    height: 44px;
   }
 
   .journey-index__dot {
-    top: 0;
     left: 50%;
   }
 
   .journey-index__number {
-    top: 10px;
+    top: calc(50% + 11px);
     left: 50%;
     transform: translateX(-50%);
   }
@@ -1101,17 +1007,13 @@ button {
   }
 
   .chapter h2 {
-    max-width: 310px;
-    font-size: clamp(30px, 9.2vw, 38px);
-    line-height: 1;
-    letter-spacing: 0.045em;
+    font-size: clamp(36px, min(12.4vw, 6.5svh), 62px);
   }
 
   .chapter__label,
-  .chapter__role,
-  .chapter__meta,
-  .chapter__location {
-    font-size: 8px;
+  .chapter__role {
+    font-size: 9px;
+    letter-spacing: 0.18em;
   }
 
   .chapter__label {
@@ -1121,14 +1023,8 @@ button {
   .chapter__body {
     max-width: min(78vw, 310px);
     margin-top: 16px !important;
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.62;
-  }
-
-  .chapter__meta {
-    max-width: 270px;
-    margin-top: 19px !important;
-    line-height: 1.8;
   }
 
   .chapter--origin {
@@ -1141,7 +1037,7 @@ button {
     max-width: 350px;
     font-size: clamp(46px, 14vw, 62px);
     line-height: 0.84;
-    letter-spacing: -0.045em;
+    letter-spacing: -0.037em;
   }
 
   .chapter--origin h1 span:last-child {
@@ -1157,135 +1053,53 @@ button {
   }
 
   .chapter--stream {
-    top: 17vh;
-    left: 20px;
-    width: min(72vw, 290px);
+    top: 14svh;
+    width: min(69vw, 275px);
   }
 
-  .chapter--bookcast {
+  .chapter--stream .chapter__body {
+    margin-top: 18px !important;
+  }
+
+  .work {
     top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
+    height: 100svh;
+    padding-top: max(76px, 12svh);
   }
 
-  .chapter--bookcast .chapter__intro {
-    top: 14vh;
-    left: 20px;
+  .work__info {
+    position: absolute;
+    bottom: max(84px, 11svh);
+    width: 100%;
+    max-width: 410px;
   }
 
-  .project-current {
-    top: 51vh;
-    right: 18px;
-    width: 144px;
+  .work__info::before {
+    position: absolute;
+    z-index: -1;
+    inset: -52% -44% -95%;
+    background: radial-gradient(
+      ellipse closest-side,
+      var(--background) 5%,
+      transparent 100%
+    );
+    content: "";
   }
 
-  .project-current__route {
-    top: 15px;
-    right: calc(100% + 10px);
-    width: 52px;
-    transform: rotate(-15deg);
-  }
-
-  .project-current__story {
-    padding-top: 11px;
-  }
-
-  .project-current h3 {
+  .work__copy {
+    color: var(--foreground);
     font-size: 14px;
+    line-height: 1.5;
+    text-shadow: 0 1px 6px var(--background);
   }
 
-  .project-current__eyebrow {
-    margin-bottom: 10px !important;
-    font-size: 5.5px !important;
-    letter-spacing: 0.16em;
-  }
-
-  .project-current__body {
-    margin-top: 13px;
-    font-size: 8.5px;
-  }
-
-  .project-current__stack {
-    max-width: 145px;
-    margin-top: 14px;
-    font-size: 6px;
-    line-height: 1.6;
-  }
-
-  .chapter--confluence {
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-  }
-
-  .chapter--confluence .chapter__intro {
-    top: 13vh;
-    left: 20px;
-  }
-
-  .current-map {
-    top: 42vh;
-    right: 16px;
-    left: 16px;
-    height: 36vh;
-  }
-
-  .current-story {
-    width: 112px;
-    padding-top: 9px;
-  }
-
-  .current-story--left {
-    top: 0;
-    left: 0;
-  }
-
-  .current-story--right {
-    top: 5vh;
-    right: 0;
-  }
-
-  .current-story--merge {
-    top: 23vh;
-    left: 48%;
-    width: 104px;
-  }
-
-  .current-story__eyebrow {
-    margin-bottom: 8px !important;
-    font-size: 5px !important;
-  }
-
-  .current-story h3 {
-    font-size: 9px;
-  }
-
-  .current-story > p:last-child {
+  .work__copy .work__tools,
+  .work__actions {
     margin-top: 9px;
-    font-size: 7px;
-    line-height: 1.55;
   }
 
-  .current-story__route {
-    top: calc(100% + 12px);
-    width: 50px;
-  }
-
-  .current-story--left .current-story__route {
-    left: 14%;
-    transform: rotate(29deg);
-  }
-
-  .current-story--right .current-story__route {
-    right: 18%;
-    transform: rotate(151deg);
-  }
-
-  .current-story--merge .current-story__route {
-    bottom: calc(100% + 10px);
-    width: 42px;
+  .work__actions {
+    gap: 0 26px;
   }
 
   .chapter--ocean {
@@ -1296,32 +1110,27 @@ button {
   }
 
   .chapter--ocean .chapter__intro {
-    top: 15vh;
+    top: 10.5vh;
     left: 20px;
   }
 
+  .chapter--ocean .chapter__body {
+    display: none;
+  }
+
   .ocean-manifesto {
-    top: 38vh;
-    right: 18px;
-    width: min(72vw, 270px);
-    font-size: clamp(36px, 11.5vw, 48px);
+    top: 28svh;
+    right: 20px;
+    width: min(61vw, 270px);
+    font-size: clamp(30px, min(10vw, 4.8vh), 46px);
   }
 
   .ocean-manifesto::before {
-    margin-bottom: 17px;
+    display: none;
   }
 
   .ocean-manifesto > em {
     margin-left: 0.42em;
-  }
-
-  .ocean-manifesto > small {
-    margin-top: 20px;
-    font-size: 5.5px;
-  }
-
-  .chapter__location {
-    margin-top: 24px !important;
   }
 
   .chapter__links {
@@ -1347,7 +1156,7 @@ button {
   }
 
   .scroll-cue {
-    bottom: 76px;
+    bottom: 92px;
     width: min(72vw, 300px);
     text-align: center;
   }
@@ -1361,6 +1170,102 @@ button {
   .material-debug-restore {
     right: 12px;
     bottom: 12px;
+  }
+}
+
+@media (max-width: 700px) and (orientation: portrait) and (max-height: 760px) {
+  .work,
+  .chapter--ocean .chapter__intro {
+    --inset: max(62px, 10svh);
+  }
+
+  .work {
+    padding-top: var(--inset);
+  }
+
+  .chapter--river {
+    padding-top: 12svh;
+  }
+
+  .work__info {
+    bottom: 74px;
+  }
+
+  .work__copy {
+    font-size: 13px;
+    line-height: 1.42;
+  }
+
+  .chapter--ocean .chapter__intro {
+    top: var(--inset);
+  }
+
+  .chapter__label {
+    margin-bottom: 9px !important;
+  }
+
+  .ocean-manifesto {
+    top: max(178px, 28svh);
+  }
+}
+
+@media (max-height: 580px) and (orientation: landscape) {
+  .ocean-manifesto {
+    display: none;
+  }
+
+  .interface-header {
+    padding-top: 16px;
+  }
+
+  .chapter--origin,
+  .chapter--stream,
+  .work {
+    top: max(48px, 16vh);
+    left: max(76px, 10vw);
+    width: 37vw;
+  }
+
+  .chapter--origin h1 {
+    font-size: min(7vw, 13vh);
+  }
+
+  .chapter h2 {
+    font-size: min(5.1vw, 10vh);
+  }
+
+  .chapter .chapter__label {
+    margin-bottom: 10px !important;
+    font-size: 8px;
+    letter-spacing: 0.12em;
+  }
+
+  .chapter--origin .chapter__role,
+  .chapter .chapter__body,
+  .work__info,
+  .work__copy .work__tools {
+    margin-top: 12px !important;
+  }
+
+  .work__copy,
+  .chapter .chapter__body {
+    font-size: 12px;
+    line-height: 1.42;
+  }
+
+  .work__actions {
+    gap: 0 18px;
+    margin-top: 4px;
+  }
+
+  .work__actions > * {
+    font-size: 9px;
+    gap: 6px;
+  }
+
+  .chapter--ocean .chapter__intro {
+    top: 20vh;
+    left: max(76px, 10vw);
   }
 }
 

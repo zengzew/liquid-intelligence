@@ -20,8 +20,8 @@ import {
   getCurvePosition,
   type LiquidWorldProps,
 } from "./shared";
-import bookCastResonanceFragmentShader from "./shaders/bookCastResonance.frag";
-import bookCastResonanceVertexShader from "./shaders/bookCastResonance.vert";
+import riverWakeFragmentShader from "./shaders/riverWake.frag";
+import riverWakeVertexShader from "./shaders/riverWake.vert";
 
 const NIGHT_NEAR_LIGHT = new Color("#afc1c0");
 const MORNING_NEAR_LIGHT = new Color("#9ca9a5");
@@ -31,8 +31,6 @@ const NIGHT_NEAR_WATER = new Color("#536f76");
 const MORNING_NEAR_WATER = new Color("#76898b");
 const NIGHT_FAR_WATER = new Color("#48646b");
 const MORNING_FAR_WATER = new Color("#847f74");
-const NIGHT_ATTENUATION = new Color("#10272f");
-const MORNING_ATTENUATION = new Color("#6e8083");
 const NIGHT_SPECULAR = new Color("#d8e1df");
 const MORNING_SPECULAR = new Color("#d4b88e");
 
@@ -47,17 +45,17 @@ function createResonanceMaterial() {
   return new ShaderMaterial({
     uniforms: {
       ...UniformsUtils.clone(UniformsLib.fog),
-      uMorningColor: { value: new Color("#8f8678") },
+      uMorningColor: { value: new Color("#ffebc2") },
       uMotionScale: { value: 1 },
-      uNightColor: { value: new Color("#b8c6c5") },
+      uNightColor: { value: new Color("#c9eeee") },
       uPresence: { value: 0 },
       uTheme: { value: 0 },
       uTime: { value: 0 },
     },
-    vertexShader: bookCastResonanceVertexShader,
-    fragmentShader: bookCastResonanceFragmentShader,
+    vertexShader: riverWakeVertexShader,
+    fragmentShader: riverWakeFragmentShader,
     blending: NormalBlending,
-    depthTest: false,
+    depthTest: true,
     depthWrite: false,
     fog: true,
     side: DoubleSide,
@@ -72,8 +70,6 @@ function createFoldMaterial(
 ) {
   const material = new MeshPhysicalMaterial({
     color: NIGHT_NEAR_WATER,
-    attenuationColor: NIGHT_ATTENUATION,
-    attenuationDistance: 2.8,
     clearcoat: 0.94,
     clearcoatRoughness: 0.14,
     depthTest: true,
@@ -86,9 +82,7 @@ function createFoldMaterial(
     side: DoubleSide,
     specularColor: NIGHT_SPECULAR,
     specularIntensity: 0.82,
-    thickness: 0.28,
     toneMapped: true,
-    transmission: 0.24,
     transparent: true,
   });
 
@@ -102,6 +96,7 @@ function createFoldMaterial(
       .replace(
         "#include <common>",
         `#include <common>
+        varying vec2 vFoldUv;
         uniform float uFoldTime;
         uniform float uFoldMotionScale;
         uniform float uFoldDirection;
@@ -111,6 +106,7 @@ function createFoldMaterial(
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
+        vFoldUv = uv;
         float foldEnvelope = sin(uv.y * 3.14159265);
         float foldIdle =
           sin(
@@ -139,6 +135,16 @@ function createFoldMaterial(
           foldEnvelope *
           uFoldMotionScale;`,
       );
+    // Let the two voices roll through the reflected light without covering
+    // the river with a pair of hard-edged translucent panels.
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vFoldUv;")
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float envelope = sin(3.14159 * vFoldUv.y) * sin(3.14159 * vFoldUv.x);
+        diffuseColor.a *= 0.35 * envelope * envelope;`,
+      );
     onShaderReady(shader);
   };
   material.customProgramCacheKey = () => cacheKey;
@@ -146,7 +152,7 @@ function createFoldMaterial(
   return material;
 }
 
-export default function BookCastWorld({
+export default function RiverWorld({
   curve,
   progressRef,
   reducedMotion,
@@ -272,14 +278,14 @@ export default function BookCastWorld({
   );
   const nearFoldMaterial = useMemo(
     () =>
-      createFoldMaterial("bookcast-near-fold-v2", (shader) => {
+      createFoldMaterial("river-near-fold-v2", (shader) => {
         nearFoldShaderRef.current = shader;
       }),
     [],
   );
   const farFoldMaterial = useMemo(
     () =>
-      createFoldMaterial("bookcast-far-fold-v2", (shader) => {
+      createFoldMaterial("river-far-fold-v2", (shader) => {
         farFoldShaderRef.current = shader;
       }),
     [],
@@ -341,9 +347,6 @@ export default function BookCastWorld({
     nearFoldMaterial.color
       .copy(NIGHT_NEAR_WATER)
       .lerp(MORNING_NEAR_WATER, mix);
-    nearFoldMaterial.attenuationColor
-      .copy(NIGHT_ATTENUATION)
-      .lerp(MORNING_ATTENUATION, mix);
     nearFoldMaterial.specularColor
       .copy(NIGHT_SPECULAR)
       .lerp(MORNING_SPECULAR, mix);
@@ -358,9 +361,6 @@ export default function BookCastWorld({
     farFoldMaterial.color
       .copy(NIGHT_FAR_WATER)
       .lerp(MORNING_FAR_WATER, mix);
-    farFoldMaterial.attenuationColor
-      .copy(NIGHT_ATTENUATION)
-      .lerp(MORNING_ATTENUATION, mix);
     farFoldMaterial.specularColor
       .copy(NIGHT_SPECULAR)
       .lerp(MORNING_SPECULAR, mix);
@@ -422,25 +422,27 @@ export default function BookCastWorld({
   });
 
   return (
-    <group ref={groupRef}>
-      <mesh
-        geometry={nearFoldGeometry}
-        material={nearFoldMaterial}
-        frustumCulled={false}
-        renderOrder={7}
-      />
-      <mesh
-        geometry={farFoldGeometry}
-        material={farFoldMaterial}
-        frustumCulled={false}
-        renderOrder={7}
-      />
-      <mesh
-        geometry={resonanceGeometry}
-        material={resonanceMaterial}
-        frustumCulled={false}
-        renderOrder={8}
-      />
+    <>
+      <group ref={groupRef}>
+        <mesh
+          geometry={nearFoldGeometry}
+          material={nearFoldMaterial}
+          frustumCulled={false}
+          renderOrder={7}
+        />
+        <mesh
+          geometry={farFoldGeometry}
+          material={farFoldMaterial}
+          frustumCulled={false}
+          renderOrder={7}
+        />
+        <mesh
+          geometry={resonanceGeometry}
+          material={resonanceMaterial}
+          frustumCulled={false}
+          renderOrder={8}
+        />
+      </group>
       <pointLight
         ref={nearLightRef}
         position={nearLightPosition}
@@ -453,6 +455,6 @@ export default function BookCastWorld({
         distance={8}
         decay={2}
       />
-    </group>
+    </>
   );
 }

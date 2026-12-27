@@ -8,6 +8,7 @@ import {
 import LiquidExperience from "./experience/LiquidExperience";
 import type { JourneyProgress } from "./experience/LiquidExperience";
 import JourneyNarrative from "./journey/JourneyNarrative";
+import { projects } from "./journey/projects";
 import {
   JOURNEY_CHAPTERS,
   getActiveJourneyChapter,
@@ -82,7 +83,8 @@ function getInitialDebugState() {
   return new URLSearchParams(window.location.search).get("debug") === "water";
 }
 
-const SCROLL_SNAP_IDLE_MS = 140;
+const SCROLL_SNAP_IDLE_MS = 240;
+const SCROLL_SNAP_RANGE = 0.032;
 const SCROLL_SNAP_TOLERANCE = 0.0015;
 
 function getNearestChapterFocus(progress: number) {
@@ -111,8 +113,9 @@ export default function App() {
   const [theme, setTheme] = useState<ExperienceTheme>(getInitialTheme);
   const [material, setMaterial] =
     useState<WaterMaterialVariant>(getInitialMaterial);
-  const [progressOverride, setProgressOverride] =
-    useState<number | null>(initialProgress);
+  const [progressOverride, setProgressOverride] = useState<number | null>(
+    initialProgress,
+  );
   const [typographyHidden, setTypographyHidden] = useState(
     getInitialTypographyState,
   );
@@ -121,6 +124,25 @@ export default function App() {
     () => getActiveJourneyChapter(initialProgress ?? 0).id,
   );
   const activeChapterRef = useRef(activeChapterId);
+  const [branch, setBranch] = useState(1);
+  const [expanded, setExpanded] = useState(false);
+  const selection = {
+    branch,
+    expanded,
+    toggle: () => setExpanded((open) => !open),
+  };
+  const nextProject = () => {
+    setExpanded(false);
+    setBranch((index) => (index + 1 < projects.length ? index + 1 : 1));
+  };
+  useEffect(() => {
+    if (!expanded) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [expanded]);
   const captureMode =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("capture") === "1";
@@ -165,9 +187,8 @@ export default function App() {
 
     const recordRuntimeError = (event: ErrorEvent | PromiseRejectionEvent) => {
       runtimeErrorCount += 1;
-      document.documentElement.dataset.runtimeErrors = String(
-        runtimeErrorCount,
-      );
+      document.documentElement.dataset.runtimeErrors =
+        String(runtimeErrorCount);
       document.documentElement.dataset.lastRuntimeError =
         event instanceof ErrorEvent
           ? event.message
@@ -200,10 +221,7 @@ export default function App() {
     let previousTime = performance.now();
 
     const getScrollRange = () =>
-      Math.max(
-        1,
-        document.documentElement.scrollHeight - window.innerHeight,
-      );
+      Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
 
     const getRawScrollProgress = () =>
       Math.min(1, Math.max(0, window.scrollY / getScrollRange()));
@@ -217,7 +235,7 @@ export default function App() {
       progressRef.current.target = getRawScrollProgress();
     };
 
-    const snapToNearestChapter = () => {
+    const snapToNearestChapter = (direction: number) => {
       if (progressOverrideRef.current !== null) {
         return;
       }
@@ -230,28 +248,32 @@ export default function App() {
         return;
       }
 
-      progressRef.current.target = destination;
+      // A short wheel step away from a chapter must not pull the camera back.
+      const remaining = (destination - progress) * direction;
+      if (remaining <= 0 || remaining > SCROLL_SNAP_RANGE) return;
+
       window.scrollTo({
         top: destination * getScrollRange(),
         behavior: reducedMotion ? "auto" : "smooth",
       });
     };
 
-    const scheduleSnap = () => {
+    const handleScroll = () => {
+      const previous = progressRef.current.target;
+      updateTarget();
+      const direction = Math.sign(progressRef.current.target - previous);
       window.clearTimeout(snapTimer);
       snapTimer = window.setTimeout(
-        snapToNearestChapter,
+        () => snapToNearestChapter(direction),
         SCROLL_SNAP_IDLE_MS,
       );
     };
 
-    const handleScroll = () => {
-      updateTarget();
-      scheduleSnap();
-    };
-
     const renderProgress = (time: number) => {
-      const delta = Math.min(0.05, Math.max(0.001, (time - previousTime) / 1000));
+      const delta = Math.min(
+        0.05,
+        Math.max(0.001, (time - previousTime) / 1000),
+      );
       const previousProgress = progressRef.current.current;
       const targetProgress = progressRef.current.target;
       const response =
@@ -286,9 +308,14 @@ export default function App() {
       }
 
       const activeChapter = getActiveJourneyChapter(progress);
+      runway.toggleAttribute(
+        "data-between",
+        getJourneyChapterTextPresence(progress, activeChapter) < 0.12,
+      );
 
       if (activeChapter.id !== activeChapterRef.current) {
         activeChapterRef.current = activeChapter.id;
+        setExpanded(false);
         setActiveChapterId(activeChapter.id);
       }
 
@@ -308,8 +335,7 @@ export default function App() {
     };
   }, []);
 
-  const nextTheme: ExperienceTheme =
-    theme === "night" ? "morning" : "night";
+  const nextTheme: ExperienceTheme = theme === "night" ? "morning" : "night";
 
   const selectProgress = (progress: number) => {
     progressOverrideRef.current = progress;
@@ -327,14 +353,21 @@ export default function App() {
   const restoreTypography = () => setTypographyHidden(false);
 
   const navigateToChapter = useCallback((chapter: JourneyChapter) => {
-    progressOverrideRef.current = null;
-    progressRef.current.target = chapter.focus;
-    setProgressOverride(null);
-
     const scrollRange = Math.max(
       1,
       document.documentElement.scrollHeight - window.innerHeight,
     );
+    if (progressOverrideRef.current !== null) {
+      window.scrollTo({
+        top: progressOverrideRef.current * scrollRange,
+        behavior: "instant",
+      });
+    }
+    progressOverrideRef.current = null;
+    setProgressOverride(null);
+
+    // Follow native scroll events throughout the glide. Assigning the final
+    // focus here would jump ahead and then reverse on the first scroll event.
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
@@ -356,6 +389,7 @@ export default function App() {
     >
       <div className="canvas-shell" aria-hidden="true">
         <LiquidExperience
+          selection={selection}
           material={material}
           showJourneyWorlds={!debugWater}
           theme={theme}
@@ -389,6 +423,8 @@ export default function App() {
         </header>
 
         <JourneyNarrative
+          selection={selection}
+          onNext={nextProject}
           activeChapterId={activeChapterId}
           onNavigate={navigateToChapter}
         />
@@ -396,9 +432,8 @@ export default function App() {
         <p className="sr-only" aria-live="polite" aria-atomic="true">
           Now entering{" "}
           {
-            JOURNEY_CHAPTERS.find(
-              (chapter) => chapter.id === activeChapterId,
-            )?.label
+            JOURNEY_CHAPTERS.find((chapter) => chapter.id === activeChapterId)
+              ?.label
           }
           .
         </p>

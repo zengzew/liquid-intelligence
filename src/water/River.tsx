@@ -23,6 +23,7 @@ import {
 import type { ExperienceTheme } from "../App";
 import type { JourneyProgress } from "../experience/LiquidExperience";
 import type { WaterMaterialVariant } from "./materialVariants";
+import { SPRING_AT, springPhase, type WaterSurface } from "./useWaterSurface";
 import {
   createRiverGeometry,
   createRiverSkirtGeometry,
@@ -37,11 +38,14 @@ import skirtFragmentShader from "./shaders/skirt.frag";
 import skirtVertexShader from "./shaders/skirt.vert";
 import surfaceVertexShader from "./shaders/surface.vert";
 import oceanTransitionGlsl from "./shaders/oceanTransition.glsl";
-import { createWaterNormalTexture } from "./waterNormals";
+import waterLightGlsl from "./shaders/waterLight.glsl";
 
 interface RiverProps {
+  surface: WaterSurface;
   curve: CatmullRomCurve3;
   material: WaterMaterialVariant;
+  normalTexture: Texture;
+  withBanks: boolean;
   theme: ExperienceTheme;
   progressRef: MutableRefObject<JourneyProgress>;
 }
@@ -52,8 +56,6 @@ const NIGHT_ATTENUATION = new Color("#080d0e");
 const MORNING_ATTENUATION = new Color("#c4cbca");
 const NIGHT_PHYSICAL_BODY = new Color("#3d555d");
 const MORNING_PHYSICAL_BODY = new Color("#5f7980");
-const NIGHT_PHYSICAL_ATTENUATION = new Color("#10272f");
-const MORNING_PHYSICAL_ATTENUATION = new Color("#5c7177");
 const NIGHT_PHYSICAL_SPECULAR = new Color("#dfe4e2");
 const MORNING_PHYSICAL_SPECULAR = new Color("#edc99e");
 const NIGHT_THREE_WATER = new Color("#26353a");
@@ -104,7 +106,7 @@ function replaceThreeWaterNoise(fragmentShader: string) {
  */
 function createThreeWater(
   sourceGeometry: BufferGeometry,
-  normalTexture: ReturnType<typeof createWaterNormalTexture>,
+  normalTexture: Texture,
 ) {
   const planarGeometry = sourceGeometry.clone();
   planarGeometry.applyMatrix4(THREE_WATER_ROTATION);
@@ -213,8 +215,11 @@ function createThreeWater(
 }
 
 export default function River({
+  surface,
   curve,
   material: materialVariant,
+  normalTexture,
+  withBanks,
   theme,
   progressRef,
 }: RiverProps) {
@@ -228,8 +233,6 @@ export default function River({
   const flowMaterialRef = useRef<ShaderMaterial>(null);
   const bodyShaderRef =
     useRef<WebGLProgramParametersWithUniforms | null>(null);
-  const physicalShaderRef =
-    useRef<WebGLProgramParametersWithUniforms | null>(null);
   const themeValue = useRef(theme === "morning" ? 1 : 0);
   const flowMotion = useRef({
     energy: 0,
@@ -238,21 +241,18 @@ export default function River({
   });
   const bodyColor = useMemo(() => new Color(), []);
   const attenuationColor = useMemo(() => new Color(), []);
-  const surfaceGeometry = useMemo(() => createRiverGeometry(curve), [curve]);
-  const skirtGeometry = useMemo(
-    () => createRiverSkirtGeometry(curve),
-    [curve],
+  const surfaceGeometry = useMemo(
+    () => createRiverGeometry(curve, withBanks && materialVariant === "physical"),
+    [curve, materialVariant, withBanks],
   );
-  const normalTexture = useMemo(
+  const skirtGeometry = useMemo(
     () =>
-      materialVariant === "physical" || materialVariant === "three-water"
-        ? createWaterNormalTexture()
-        : null,
-    [materialVariant],
+      materialVariant === "physical" ? null : createRiverSkirtGeometry(curve),
+    [curve, materialVariant],
   );
   const threeWater = useMemo(
     () =>
-      materialVariant === "three-water" && normalTexture
+      materialVariant === "three-water"
         ? createThreeWater(surfaceGeometry, normalTexture)
         : null,
     [materialVariant, normalTexture, surfaceGeometry],
@@ -267,6 +267,8 @@ export default function River({
     () => ({
       ...UniformsUtils.clone(UniformsLib.fog),
       uTime: { value: 0 },
+      uSpring: { value: curve.getPointAt(SPRING_AT) },
+      uPulse: { value: 0 },
       uReveal: { value: getRevealFrontier(0) },
       uProgress: { value: 0 },
       uTheme: { value: theme === "morning" ? 1 : 0 },
@@ -275,7 +277,7 @@ export default function River({
       uFlowEnergy: { value: 0 },
       uFlowPhase: { value: 0 },
     }),
-    [reducedMotion],
+    [reducedMotion, curve],
   );
   const nightReflectionUniforms = useMemo(
     () => ({
@@ -464,6 +466,9 @@ export default function River({
 
   const configurePhysicalShader = useCallback(
     (shader: WebGLProgramParametersWithUniforms) => {
+      shader.uniforms.uSpring = uniforms.uSpring;
+      shader.uniforms.uPulse = uniforms.uPulse;
+      Object.assign(shader.uniforms, surface);
       shader.uniforms.uWaterTime = uniforms.uTime;
       shader.uniforms.uReveal = uniforms.uReveal;
       shader.uniforms.uProgress = uniforms.uProgress;
@@ -485,15 +490,14 @@ export default function River({
           uniform float uFlowPhase;
           attribute float aLongitudinal;
           attribute float aAcross;
-          varying vec2 vRiverUv;
           varying float vRiverLongitudinal;
           varying float vRiverAcross;
-          varying vec3 vRiverWorldPosition;`,
+          varying vec3 vRiverWorldPosition;
+          varying vec4 vRiverClip;`,
         )
         .replace(
           "#include <begin_vertex>",
           `#include <begin_vertex>
-          vRiverUv = vec2(aAcross * 0.5 + 0.5, aLongitudinal);
           vRiverLongitudinal = aLongitudinal;
           vRiverAcross = aAcross;
           float riverDownstream = smoothstep(0.12, 0.78, aLongitudinal);
@@ -569,7 +573,8 @@ export default function River({
         `vRiverWorldPosition = (
           modelMatrix * vec4(transformed, 1.0)
         ).xyz;
-        #include <project_vertex>`,
+        #include <project_vertex>
+        vRiverClip = gl_Position;`,
       );
 
       shader.fragmentShader = shader.fragmentShader
@@ -580,224 +585,93 @@ export default function River({
           uniform float uReveal;
           uniform float uProgress;
           uniform float uTheme;
-          uniform float uFlowDirection;
+          uniform vec3 uSpring;
+          uniform float uPulse;
+          uniform vec4 uPool;
+          uniform sampler2D uReflection;
+          varying vec4 vRiverClip;
           uniform float uFlowEnergy;
           uniform float uFlowPhase;
-          varying vec2 vRiverUv;
           varying float vRiverLongitudinal;
           varying float vRiverAcross;
           varying vec3 vRiverWorldPosition;
-          ${oceanTransitionGlsl}`,
-        )
-        .replace(
-          "#include <normal_fragment_begin>",
-          `#include <normal_fragment_begin>
-          vec3 riverSurfaceNormal = normalize(cross(
-            dFdx(vRiverWorldPosition),
-            dFdy(vRiverWorldPosition)
-          ));
-          if (!gl_FrontFacing) {
-            riverSurfaceNormal *= -1.0;
-          }
-          normal = normalize(
-            mat3(viewMatrix) * riverSurfaceNormal
-          );`,
-        )
-        .replace(
-          "#include <roughnessmap_fragment>",
-          `#include <roughnessmap_fragment>
-          #ifdef USE_NORMALMAP_TANGENTSPACE
-            vec2 riverFlowUvA = vec2(
-              vRiverUv.x * 1.8 +
-                vRiverUv.y * 1.15 +
-                uWaterTime * 0.006 +
-                uFlowDirection * uFlowEnergy * 0.04,
-              vRiverUv.y * 10.8 +
-                vRiverUv.x * 1.65 -
-                uWaterTime * (0.021 + uFlowEnergy * 0.018) -
-                uFlowPhase * 0.36
-            );
-            vec2 riverFlowUvB = vec2(
-              vRiverUv.x * 3.1 -
-                vRiverUv.y * 0.86 -
-                uWaterTime * 0.004 +
-                uFlowDirection * uFlowEnergy * 0.055 +
-                0.41,
-              vRiverUv.y * 17.2 -
-                vRiverUv.x * 2.2 -
-                uWaterTime * (0.013 + uFlowEnergy * 0.011) -
-                uFlowPhase * 0.24 +
-                0.23
-            );
-            vec3 riverNormalA =
-              texture2D(normalMap, riverFlowUvA).xyz * 2.0 - 1.0;
-            vec3 riverNormalB =
-              texture2D(normalMap, riverFlowUvB).xyz * 2.0 - 1.0;
-            vec2 riverBreakUvA = vec2(
-              vRiverUv.x * 0.92 + riverNormalB.x * 0.18 + 0.17,
-              vRiverUv.y * 5.6 -
-                uWaterTime * 0.011 -
-                uFlowPhase * 0.15 +
-                riverNormalA.y * 0.08
-            );
-            vec2 riverBreakUvB = vec2(
-              vRiverUv.x * 2.15 + vRiverUv.y * 0.73 + 0.53,
-              vRiverUv.y * 7.8 -
-                uWaterTime * 0.016 -
-                uFlowPhase * 0.21
-            );
-            float riverBreakA = texture2D(normalMap, riverBreakUvA).r;
-            float riverBreakB = texture2D(normalMap, riverBreakUvB).g;
-            float riverBreakup = smoothstep(
-              0.43,
-              0.59,
-              riverBreakA * 0.62 + riverBreakB * 0.38
-            );
-            float riverCenterBand = 1.0 - smoothstep(
-              0.06,
-              0.54,
-              abs(
-                vRiverAcross +
-                (riverBreakB - 0.5) * 0.34 +
-                sin(vRiverLongitudinal * 31.0) * 0.055
-              )
-            );
-            float riverCenterBreak =
-              riverCenterBand *
-              smoothstep(0.48, 0.7, riverBreakup);
-            float riverRoughnessNoise =
-              riverNormalA.z * 0.58 + riverNormalB.z * 0.42;
-            roughnessFactor = clamp(
-              roughnessFactor +
-                (0.96 - riverRoughnessNoise) * 0.16 +
-                (riverBreakup - 0.5) * 0.065 +
-                riverCenterBreak * 0.09 +
-                uFlowEnergy * 0.018,
-              0.085,
-              0.26
-            );
-          #endif`,
+          ${oceanTransitionGlsl}
+          ${waterLightGlsl}`,
         )
         .replace(
           "#include <normal_fragment_maps>",
-          `#include <normal_fragment_maps>
-          #ifdef USE_NORMALMAP_TANGENTSPACE
-            vec2 riverFlowNormal =
-              riverNormalA.xy * 0.34 +
-              riverNormalB.yx * 0.22 +
-              vec2(riverBreakA - 0.5, riverBreakB - 0.5) * 0.14;
-            riverFlowNormal *= 1.0 + uFlowEnergy * 0.34;
-            vec3 riverMapNormal = normalize(vec3(riverFlowNormal, 1.0));
-            normal = normalize(tbn * riverMapNormal);
-          #endif`,
+          `vec3 valleyView = vRiverWorldPosition - cameraPosition;
+          vec3 valleyRay = normalize(valleyView);
+          float mouth = smoothstep(0.32, 0.84, vRiverLongitudinal);
+          vec2 channel = vec2(
+            -vRiverAcross * (0.38 + vRiverLongitudinal * 7.8),
+            vRiverLongitudinal * 126.0 - 9.0
+          );
+          vec2 flow = mix(channel, vRiverWorldPosition.xz * vec2(1, -1),
+            smoothstep(0.22, 0.42, vRiverLongitudinal));
+          float flowTime = uWaterTime + uFlowPhase * 3.5;
+          vec2 currentSlope = waterSlope(normalMap, flow, flowTime);
+          currentSlope *= 1.0 + 0.3 * uFlowEnergy;
+          // A pulse propagates out from the spring and catches the key light.
+          vec2 radius = vRiverWorldPosition.xz - uSpring.xz;
+          float d = length(radius);
+          float pulse = uPulse * 1.8;
+          float wave = d - pulse + currentSlope.x * 0.14;
+          float envelope = exp(-10.0 * wave * wave - 1.58 * d) *
+            smoothstep(0.0, 0.14, pulse) * smoothstep(0.0, 0.08, d);
+          currentSlope *= 1.0 - 0.68 * exp(-d * d * 1.9);
+          currentSlope += radius / max(d, 0.001) * sin(wave * 33.0) * envelope * 0.25;
+          vec2 poolOffset = (vRiverWorldPosition.xz - uPool.xy) / uPool.z;
+          float poolDistance = length(poolOffset);
+          float calm = (1.0 - smoothstep(0.3, 1.7, poolDistance)) * uPool.w;
+          currentSlope *= 1.0 - calm * 0.72;
+          currentSlope += impactSlope(vRiverWorldPosition.xz, uWaterTime);
+          normal = normalize(mat3(viewMatrix) * vec3(currentSlope.x, 1.0, currentSlope.y));`,
         )
         .replace(
-          "#include <color_fragment>",
-          `#include <color_fragment>
-          float riverEdgeTexture = texture2D(
-            normalMap,
-            vec2(
-              vRiverLongitudinal * 11.0 - uWaterTime * 0.008,
-              vRiverAcross * 2.6
-            )
-          ).r;
-          float riverEdgeDistance = 1.0 - abs(vRiverAcross);
-          float riverEdgeMask = smoothstep(
-            0.008 + riverEdgeTexture * 0.018,
-            0.066 + riverEdgeTexture * 0.027,
-            riverEdgeDistance
+          "#include <tonemapping_fragment>",
+          `#include <tonemapping_fragment>
+          float reveal = riverRevealCoverage(
+            uReveal, uProgress, vRiverLongitudinal, vRiverAcross
           );
-          float riverRevealMask = riverRevealCoverage(
-            uReveal,
-            uProgress,
-            vRiverLongitudinal,
-            vRiverAcross
-          );
-          float riverOceanBlend = riverToOceanBlend(
-            uProgress,
-            vRiverLongitudinal,
-            uTheme
-          );
-          float riverMottle = texture2D(
-            normalMap,
-            vec2(
-              vRiverAcross * 1.7 + 0.31,
-              vRiverLongitudinal * 17.0 - uWaterTime * 0.009
-            )
-          ).g;
-          diffuseColor.rgb *=
-            1.0 +
-            (riverMottle - 0.5) * mix(0.075, 0.055, uTheme);
-          diffuseColor.a *=
-            riverEdgeMask *
-            riverRevealMask *
-            mix(1.0, 0.03, riverOceanBlend);
-          if (diffuseColor.a < 0.006) discard;`,
+          float openWater = ${withBanks ? "smoothstep(0.86, 0.90, uProgress)" : "0.0"};
+          float mist = max(valleyMist(length(valleyView.xz), uProgress),
+            smoothstep(uReveal - 0.14, uReveal, vRiverLongitudinal));
+          vec3 river = waterLight(valleyRay, currentSlope, flow, vRiverAcross,
+            mouth, flowTime, uTheme);
+          vec3 surface = sRGBTransferOETF(gl_FragColor).rgb;
+          river = mix(river, surface, 0.135);
+          river = mix(river, skyLight(valleyRay, uTheme), mist);
+          float beam = gorgeLight(valleyRay, uProgress);
+          river += lightColor(uTheme) * beam * (0.21 + 0.32 * abs(currentSlope.y) + 0.08 * mist);
+          if (uPool.w > 0.0) {
+            vec2 screen = vRiverClip.xy / vRiverClip.w * 0.5 + 0.5;
+            vec2 ripple = currentSlope * vec2(0.101, 0.29);
+            vec4 image = texture2D(uReflection, screen + ripple);
+            vec3 reflected = sRGBTransferOETF(image).rgb;
+            float fresnel = 1.0 - smoothstep(0.075, 0.5, -valleyRay.y);
+            river = mix(river, reflected, image.a * (0.21 + 0.38 * fresnel) * uPool.w);
+            float ring = poolDistance - currentSlope.y * 0.17;
+            float wake = sin(46.0 * ring - uWaterTime * 2.4) * 0.5 + 0.5;
+            vec3 pearl = mix(vec3(0.64, 0.93, 1.0), vec3(1.0, 0.82, 0.48), uTheme);
+            river += pearl * calm * (0.045 + 0.38 * pow(wake, 14.0)) *
+              exp(-abs(ring - 0.58) * 5.5);
+          }
+          river += (grain(gl_FragCoord.xy) - 0.5) * 0.014;
+          gl_FragColor = sRGBTransferEOTF(vec4(river, reveal * (1.0 - openWater)));`,
         )
-        .replace(
-          "#include <opaque_fragment>",
-          `#ifdef USE_NORMALMAP_TANGENTSPACE
-            float riverFresnel = pow(
-              1.0 - saturate(dot(normal, geometryViewDir)),
-              2.4
-            );
-            float riverCrossRipple =
-              sin(
-                vRiverLongitudinal * 73.0 +
-                vRiverAcross * 18.0 +
-                riverBreakB * 11.0 -
-                uWaterTime * 0.19 -
-                uFlowPhase * 1.35
-              ) *
-              0.5 +
-              0.5;
-            float riverReflectionBreak =
-              smoothstep(0.72, 0.92, riverBreakup) *
-              smoothstep(0.72, 0.93, riverCrossRipple);
-            float riverReflectionEdge = smoothstep(
-              0.035,
-              0.2,
-              1.0 - abs(vRiverAcross)
-            );
-            float riverReflectionMask =
-              riverReflectionBreak *
-              riverReflectionEdge *
-              (0.24 + riverFresnel * 0.76) *
-              (1.0 + uFlowEnergy * 0.22);
-            vec3 riverNightReflection = vec3(0.62, 0.68, 0.69);
-            vec3 riverMorningReflection = vec3(0.64, 0.46, 0.27);
-            outgoingLight +=
-              mix(
-                riverNightReflection,
-                riverMorningReflection,
-                uTheme
-              ) *
-              riverReflectionMask *
-              mix(0.32, 0.22, uTheme);
-          #endif
-          #include <opaque_fragment>`,
-        );
-
-      physicalShaderRef.current = shader;
+        .replace("#include <fog_fragment>", "");
     },
-    [uniforms],
+    [uniforms, withBanks, surface],
   );
 
   useEffect(
     () => () => {
       surfaceGeometry.dispose();
-      skirtGeometry.dispose();
+      skirtGeometry?.dispose();
     },
     [skirtGeometry, surfaceGeometry],
   );
-
-  useEffect(() => {
-    if (!normalTexture) {
-      return;
-    }
-
-    return () => normalTexture.dispose();
-  }, [normalTexture]);
 
   useEffect(() => {
     if (!threeWater) {
@@ -821,7 +695,7 @@ export default function River({
     const mirrorRenderTarget = mirrorTexture?.renderTarget;
     const resources = {
       variant: materialVariant,
-      normalTexture: normalTexture?.name ?? null,
+      normalTexture: materialVariant === "current" ? null : normalTexture.name,
       mirrorRenderTarget: mirrorRenderTarget
         ? {
             width: mirrorRenderTarget.width,
@@ -853,9 +727,10 @@ export default function River({
       return;
     }
 
-    material.customProgramCacheKey = () => "liquid-physical-water-v14";
+    material.customProgramCacheKey = () =>
+      "liquid-physical-water-v16-" + withBanks;
     material.needsUpdate = true;
-  }, [materialVariant]);
+  }, [materialVariant, withBanks]);
 
   useFrame(({ clock }, delta) => {
     const progress = progressRef.current.current;
@@ -891,7 +766,8 @@ export default function River({
       delta,
     );
 
-    uniforms.uTime.value = clock.elapsedTime;
+    uniforms.uTime.value = reducedMotion ? 0 : clock.elapsedTime;
+    uniforms.uPulse.value = springPhase(uniforms.uTime.value);
     uniforms.uProgress.value = progress;
     uniforms.uReveal.value = getRevealFrontier(progress);
     uniforms.uTheme.value = themeValue.current;
@@ -971,18 +847,11 @@ export default function River({
           .copy(NIGHT_PHYSICAL_BODY)
           .lerp(MORNING_PHYSICAL_BODY, mix),
       );
-      physicalMaterial.attenuationColor.copy(
-        attenuationColor
-          .copy(NIGHT_PHYSICAL_ATTENUATION)
-          .lerp(MORNING_PHYSICAL_ATTENUATION, mix),
-      );
+      physicalMaterial.visible = progress < 0.9 || !withBanks;
       physicalMaterial.specularColor
         .copy(NIGHT_PHYSICAL_SPECULAR)
         .lerp(MORNING_PHYSICAL_SPECULAR, mix);
-      physicalMaterial.opacity = MathUtils.lerp(0.74, 0.76, mix);
       physicalMaterial.roughness = MathUtils.lerp(0.17, 0.21, mix);
-      physicalMaterial.transmission = MathUtils.lerp(0.32, 0.3, mix);
-      physicalMaterial.thickness = MathUtils.lerp(0.28, 0.3, mix);
       physicalMaterial.envMapIntensity = MathUtils.lerp(1.55, 1.1, mix);
       physicalMaterial.clearcoat = MathUtils.lerp(0.96, 0.74, mix);
       physicalMaterial.clearcoatRoughness = MathUtils.lerp(0.13, 0.18, mix);
@@ -1015,63 +884,68 @@ export default function River({
 
   return (
     <group>
-      <mesh
-        geometry={surfaceGeometry}
-        frustumCulled={false}
-        renderOrder={-1}
-      >
-        <shaderMaterial
-          ref={depthMaterialRef}
-          uniforms={uniforms}
-          vertexShader={depthVertexShader}
-          fragmentShader={depthFragmentShader}
-          transparent
-          depthWrite={false}
-          depthTest
-          side={DoubleSide}
-          toneMapped
-          fog
-        />
-      </mesh>
+      {/* The physical surface shades depth and reflections in a single pass. */}
+      {skirtGeometry ? (
+        <>
+          <mesh
+            geometry={surfaceGeometry}
+            frustumCulled={false}
+            renderOrder={-1}
+          >
+            <shaderMaterial
+              ref={depthMaterialRef}
+              uniforms={uniforms}
+              vertexShader={depthVertexShader}
+              fragmentShader={depthFragmentShader}
+              transparent
+              depthWrite={false}
+              depthTest
+              side={DoubleSide}
+              toneMapped
+              fog
+            />
+          </mesh>
 
-      <mesh
-        geometry={surfaceGeometry}
-        position={[0, -0.075, 0]}
-        frustumCulled={false}
-        renderOrder={0}
-      >
-        <shaderMaterial
-          ref={shadowMaterialRef}
-          uniforms={uniforms}
-          vertexShader={surfaceVertexShader}
-          fragmentShader={shadowFragmentShader}
-          transparent
-          depthWrite={false}
-          depthTest
-          side={DoubleSide}
-          blending={NormalBlending}
-          toneMapped
-        />
-      </mesh>
+          <mesh
+            geometry={surfaceGeometry}
+            position={[0, -0.075, 0]}
+            frustumCulled={false}
+            renderOrder={0}
+          >
+            <shaderMaterial
+              ref={shadowMaterialRef}
+              uniforms={uniforms}
+              vertexShader={surfaceVertexShader}
+              fragmentShader={shadowFragmentShader}
+              transparent
+              depthWrite={false}
+              depthTest
+              side={DoubleSide}
+              blending={NormalBlending}
+              toneMapped
+            />
+          </mesh>
 
-      <mesh
-        geometry={skirtGeometry}
-        frustumCulled={false}
-        renderOrder={1}
-      >
-        <shaderMaterial
-          ref={skirtMaterialRef}
-          uniforms={uniforms}
-          vertexShader={skirtVertexShader}
-          fragmentShader={skirtFragmentShader}
-          transparent
-          depthWrite={false}
-          depthTest
-          side={DoubleSide}
-          blending={NormalBlending}
-          toneMapped
-        />
-      </mesh>
+          <mesh
+            geometry={skirtGeometry}
+            frustumCulled={false}
+            renderOrder={1}
+          >
+            <shaderMaterial
+              ref={skirtMaterialRef}
+              uniforms={uniforms}
+              vertexShader={skirtVertexShader}
+              fragmentShader={skirtFragmentShader}
+              transparent
+              depthWrite={false}
+              depthTest
+              side={DoubleSide}
+              blending={NormalBlending}
+              toneMapped
+            />
+          </mesh>
+        </>
+      ) : null}
 
       {materialVariant === "current" ? (
         <mesh
@@ -1104,7 +978,7 @@ export default function River({
         </mesh>
       ) : null}
 
-      {materialVariant === "physical" && normalTexture ? (
+      {materialVariant === "physical" ? (
         <mesh
           geometry={surfaceGeometry}
           frustumCulled={false}
@@ -1115,10 +989,6 @@ export default function River({
             color="#334248"
             roughness={0.13}
             metalness={0}
-            transmission={0.15}
-            thickness={0.2}
-            attenuationDistance={3.8}
-            attenuationColor="#172328"
             ior={1.333}
             clearcoat={0.7}
             clearcoatRoughness={0.15}
@@ -1127,8 +997,8 @@ export default function River({
             envMapIntensity={1.82}
             normalMap={normalTexture}
             normalScale={ZERO_NORMAL_SCALE}
-            opacity={0.93}
             transparent
+            forceSinglePass
             depthWrite={false}
             depthTest
             side={DoubleSide}
@@ -1139,7 +1009,7 @@ export default function River({
         </mesh>
       ) : null}
 
-      {materialVariant === "current" || materialVariant === "physical" ? (
+      {materialVariant === "current" ? (
         <>
           <mesh
             geometry={surfaceGeometry}

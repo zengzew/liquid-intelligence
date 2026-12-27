@@ -1,4 +1,4 @@
-const bookCastResonanceVertexShader = /* glsl */ `
+const riverWakeVertexShader = /* glsl */ `
   uniform float uMotionScale;
   uniform float uTime;
 
@@ -24,4 +24,4 @@ const bookCastResonanceVertexShader = /* glsl */ `
   }
 `;
 
-export default bookCastResonanceVertexShader;
+export default riverWakeVertexShader;

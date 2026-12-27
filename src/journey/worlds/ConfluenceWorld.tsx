@@ -4,10 +4,10 @@ import {
   CatmullRomCurve3,
   Color,
   MathUtils,
-  Vector3,
   type Group,
   type PointLight,
 } from "three";
+import { tributaryAt, tributaryMouth } from "../../water/riverGeometry";
 import { JOURNEY_CHAPTERS, getJourneyChapterPresence } from "../chapters";
 import {
   createLiquidRibbonMaterial,
@@ -20,6 +20,21 @@ import {
 const NIGHT_LIGHT = new Color("#a9b9b7");
 const MORNING_LIGHT = new Color("#c7aa7e");
 
+function createTributaryLight(curve: CatmullRomCurve3, side: number) {
+  const mouth = tributaryMouth(side);
+  const points = Array.from({ length: 44 }, (_, i) => {
+    const t = mouth - 0.18 + i * 0.005;
+    const point = curve.getPointAt(t);
+    point.x -= tributaryAt(t, side).offset;
+    return point;
+  });
+  return createRibbonGeometry(new CatmullRomCurve3(points), {
+    segments: 96,
+    crossSegments: 12,
+    width: (t) => 0.38 + 0.8 * Math.sin(Math.PI * t),
+  });
+}
+
 export default function ConfluenceWorld({
   curve,
   progressRef,
@@ -29,96 +44,29 @@ export default function ConfluenceWorld({
   const groupRef = useRef<Group>(null);
   const lightRef = useRef<PointLight>(null);
   const themeMix = useRef(theme === "morning" ? 1 : 0);
-  const tributaries = useMemo(() => {
-    const merge = curve.getPointAt(0.695);
-    merge.y += 0.018;
-
-    return {
-      merge,
-      left: new CatmullRomCurve3(
-        [
-          new Vector3(-12.5, merge.y + 0.14, merge.z + 8.4),
-          new Vector3(-9, merge.y + 0.09, merge.z + 5.6),
-          new Vector3(-5.7, merge.y + 0.05, merge.z + 2.6),
-          new Vector3(-2.8, merge.y + 0.025, merge.z + 0.6),
-          merge.clone(),
-        ],
-        false,
-        "catmullrom",
-        0.45,
-      ),
-      right: new CatmullRomCurve3(
-        [
-          new Vector3(13, merge.y + 0.16, merge.z + 7.6),
-          new Vector3(9.2, merge.y + 0.1, merge.z + 5.2),
-          new Vector3(5.6, merge.y + 0.055, merge.z + 2.4),
-          new Vector3(2.75, merge.y + 0.025, merge.z + 0.55),
-          merge.clone(),
-        ],
-        false,
-        "catmullrom",
-        0.45,
-      ),
-    };
-  }, [curve]);
-  const leftGeometry = useMemo(
-    () =>
-      createRibbonGeometry(tributaries.left, {
-        segments: 96,
-        crossSegments: 12,
-        width: (localProgress) =>
-          MathUtils.lerp(
-            1.32,
-            0.34,
-            localProgress * localProgress * (3 - 2 * localProgress),
-          ),
-        elevation: (localProgress) =>
-          0.02 + Math.sin(localProgress * Math.PI) * 0.018,
-      }),
-    [tributaries],
-  );
-  const rightGeometry = useMemo(
-    () =>
-      createRibbonGeometry(tributaries.right, {
-        segments: 96,
-        crossSegments: 12,
-        width: (localProgress) =>
-          MathUtils.lerp(
-            1.2,
-            0.32,
-            localProgress * localProgress * (3 - 2 * localProgress),
-          ),
-        elevation: (localProgress) =>
-          0.024 + Math.sin(localProgress * Math.PI) * 0.014,
-      }),
-    [tributaries],
-  );
+  const merge = useMemo(() => curve.getPointAt(0.62), [curve]);
+  const leftGeometry = useMemo(() => createTributaryLight(curve, 1), [curve]);
+  const rightGeometry = useMemo(() => createTributaryLight(curve, -1), [curve]);
   const leftMaterial = useMemo(
-    () => {
-      const material = createLiquidRibbonMaterial({
-        nightColor: "#607875",
-        morningColor: "#8b9692",
-        baseAlpha: 0.28,
-        sparkle: 0.08,
+    () =>
+      createLiquidRibbonMaterial({
+        nightColor: "#8cbfc2",
+        morningColor: "#eed7ab",
+        baseAlpha: 0.13,
+        sparkle: 0.93,
         phase: 0.7,
-      });
-      material.depthTest = false;
-      return material;
-    },
+      }),
     [],
   );
   const rightMaterial = useMemo(
-    () => {
-      const material = createLiquidRibbonMaterial({
-        nightColor: "#6e7d79",
-        morningColor: "#9a8b75",
-        baseAlpha: 0.25,
-        sparkle: 0.07,
+    () =>
+      createLiquidRibbonMaterial({
+        nightColor: "#94b6bb",
+        morningColor: "#f2dfbc",
+        baseAlpha: 0.12,
+        sparkle: 0.88,
         phase: 3.4,
-      });
-      material.depthTest = false;
-      return material;
-    },
+      }),
     [],
   );
   useEffect(
@@ -162,29 +110,27 @@ export default function ConfluenceWorld({
   });
 
   return (
-    <group ref={groupRef}>
-      <mesh
-        geometry={leftGeometry}
-        material={leftMaterial}
-        frustumCulled={false}
-        renderOrder={5}
-      />
-      <mesh
-        geometry={rightGeometry}
-        material={rightMaterial}
-        frustumCulled={false}
-        renderOrder={5}
-      />
+    <>
+      <group ref={groupRef}>
+        <mesh
+          geometry={leftGeometry}
+          material={leftMaterial}
+          frustumCulled={false}
+          renderOrder={5}
+        />
+        <mesh
+          geometry={rightGeometry}
+          material={rightMaterial}
+          frustumCulled={false}
+          renderOrder={5}
+        />
+      </group>
       <pointLight
         ref={lightRef}
-        position={[
-          tributaries.merge.x,
-          tributaries.merge.y + 4.8,
-          tributaries.merge.z + 0.5,
-        ]}
+        position={[merge.x, merge.y + 4.8, merge.z + 0.5]}
         distance={19}
         decay={2}
       />
-    </group>
+    </>
   );
 }

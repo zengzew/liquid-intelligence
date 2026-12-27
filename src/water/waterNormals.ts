@@ -1,6 +1,7 @@
 import {
   DataTexture,
   LinearFilter,
+  LinearMipmapLinearFilter,
   RepeatWrapping,
   RGBAFormat,
   UnsignedByteType,
@@ -57,8 +58,8 @@ function periodicHeight(x: number, y: number) {
 }
 
 /**
- * A small, deterministic normal texture intended for two independently
- * scrolling samples. The motion comes from shader UVs, keeping the texture
+ * A small, deterministic normal texture shared across wave scales.
+ * The motion comes from shader UVs, keeping the texture
  * reusable and avoiding a high-frequency procedural shader on every pixel.
  */
 export function createWaterNormalTexture(size = 128) {
@@ -102,7 +103,9 @@ export function createWaterNormalTexture(size = 128) {
   texture.wrapS = RepeatWrapping;
   texture.wrapT = RepeatWrapping;
   texture.magFilter = LinearFilter;
-  texture.minFilter = LinearFilter;
+  texture.generateMipmaps = true;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.anisotropy = 4;
   texture.needsUpdate = true;
 
   return texture;

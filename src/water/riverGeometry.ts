@@ -5,21 +5,7 @@ import {
   Vector3,
 } from "three";
 
-const UP = new Vector3(0, 1, 0);
-
-interface WidthKeyframe {
-  at: number;
-  halfWidth: number;
-}
-
-const WIDTH_PROFILE: WidthKeyframe[] = [
-  { at: 0, halfWidth: 0.03 },
-  { at: 0.07, halfWidth: 0.16 },
-  { at: 0.2, halfWidth: 0.22 },
-  { at: 0.45, halfWidth: 1.35 },
-  { at: 0.7, halfWidth: 4.2 },
-  { at: 1, halfWidth: 13 },
-];
+export const RIVER_SEGMENTS = 640;
 
 function smootherStep(value: number) {
   const clamped = Math.min(1, Math.max(0, value));
@@ -28,67 +14,67 @@ function smootherStep(value: number) {
 
 export function getRevealFrontier(progress: number) {
   const clamped = Math.min(1, Math.max(0, progress));
-  const baseFrontier = 0.024 + Math.pow(clamped, 0.82) * 0.976;
-  const spatialLead =
-    0.16 + smootherStep((clamped - 0.08) / 0.72) * 0.12;
-  const oceanLead = smootherStep((clamped - 0.7) / 0.16);
-  const ledFrontier = Math.min(0.99, baseFrontier + spatialLead);
-
-  // The river is one continuous world. Progress changes the camera, lighting,
-  // local memories and ocean blend. Its distant extent stays well ahead of
-  // the camera and dissolves over a long reach rather than ending at a chapter.
-  return ledFrontier + (1 - ledFrontier) * oceanLead;
+  // Leave enough river in the distance for the banks to disappear into mist.
+  return 0.32 + 0.68 * smootherStep(clamped / 0.58);
 }
 
 export function getRiverHalfWidth(progress: number) {
-  const clamped = Math.min(1, Math.max(0, progress));
-
-  for (let index = 0; index < WIDTH_PROFILE.length - 1; index += 1) {
-    const from = WIDTH_PROFILE[index];
-    const to = WIDTH_PROFILE[index + 1];
-
-    if (clamped <= to.at) {
-      const local = smootherStep(
-        (clamped - from.at) / Math.max(0.0001, to.at - from.at),
-      );
-      return from.halfWidth + (to.halfWidth - from.halfWidth) * local;
-    }
-  }
-
-  return WIDTH_PROFILE[WIDTH_PROFILE.length - 1].halfWidth;
+  const t = Math.min(1, Math.max(0, progress));
+  // The source opens rapidly. The estuary must flare faster than perspective
+  // compresses it as the camera approaches water level.
+  const spring = 0.54 * smootherStep((t - 0.015) / 0.11);
+  const constriction =
+    0.45 *
+    smootherStep((t - 0.1) / 0.065) *
+    (1 - smootherStep((t - 0.2) / 0.09));
+  const floodplain = 2.5 * smootherStep((t - 0.345) / 0.19);
+  return (
+    0.08 +
+    spring +
+    4.4 * t +
+    6.8 * t * t +
+    29 * t ** 6 -
+    constriction +
+    floodplain
+  );
 }
 
-function getRiverFrame(
-  curve: CatmullRomCurve3,
-  progress: number,
-  center: Vector3,
-  tangent: Vector3,
-  lateral: Vector3,
-) {
-  curve.getPointAt(progress, center);
-  curve.getTangentAt(progress, tangent).normalize();
-  lateral.crossVectors(UP, tangent).normalize();
+// A cross section at constant Z keeps even the widest meanders from folding
+// back over one another. The land and the water share the same two edges.
+export function getBankOffset(progress: number, across: number) {
+  const t = progress;
+  const width = getRiverHalfWidth(t);
+  const shore =
+    Math.sin(t * 48 + across * 1.6) * 0.08 +
+    Math.sin(t * 92 - across * 2.5) * 0.042 +
+    Math.sin(t * 176 + across * 1.3) * 0.025 +
+    Math.sin(t * 335 + across * 3.4) * 0.019 +
+    Math.sin(t * 685 + across * 1.2) * 0.012 +
+    Math.sin(t * 1276 - across * 4.1) * 0.012 +
+    Math.sin(t * 1942 + across * 2.7) * 0.008;
+  return across * width * (1 + shore);
 }
 
-function getBankOffset(progress: number, across: number) {
-  const width = getRiverHalfWidth(progress);
-  const bankVariation =
-    1 +
-    Math.sin(progress * 29.7 + across * 1.9) * 0.045 +
-    Math.sin(progress * 67.3 - across * 3.1) * 0.018;
-  const asymmetry =
-    1 +
-    Math.sin(progress * 15.8 + across * 2.4) *
-      0.065 *
-      smootherStep((progress - 0.08) / 0.82);
+export function tributaryMouth(side: number) {
+  return side === 1 ? 0.64 : 0.57;
+}
 
-  return across * width * bankVariation * asymmetry;
+// Use one centreline for the carved channel, its water and its reflection.
+// Small shoreline irregularities should not steer the whole tributary.
+export function tributaryAt(t: number, side: number) {
+  const reach = tributaryMouth(side) - t;
+  const bend = Math.sin(53 * reach) * 1.25 + Math.sin(87 * reach) * 0.5;
+  return {
+    offset: side * (getRiverHalfWidth(t) + reach * 89 + bend),
+    width: 0.62 + 1.68 * smootherStep(1 - reach / 0.24),
+  };
 }
 
 export function createRiverGeometry(
   curve: CatmullRomCurve3,
-  longitudinalSegments = 360,
-  crossSegments = 36,
+  withTributaries = false,
+  longitudinalSegments = RIVER_SEGMENTS,
+  crossSegments = 24,
 ) {
   const geometry = new BufferGeometry();
   const positions: number[] = [];
@@ -98,13 +84,11 @@ export function createRiverGeometry(
   const indices: number[] = [];
 
   const center = new Vector3();
-  const tangent = new Vector3();
-  const lateral = new Vector3();
   const vertex = new Vector3();
 
   for (let row = 0; row <= longitudinalSegments; row += 1) {
     const progress = row / longitudinalSegments;
-    getRiverFrame(curve, progress, center, tangent, lateral);
+    curve.getPointAt(progress, center);
     const downstream = smootherStep(progress);
 
     for (let column = 0; column <= crossSegments; column += 1) {
@@ -114,10 +98,7 @@ export function createRiverGeometry(
         -Math.pow(Math.abs(across), 2.1) * (0.004 + downstream * 0.035) +
         Math.sin(progress * 26 + across * 2.5) * 0.0035 * downstream;
 
-      vertex
-        .copy(center)
-        .addScaledVector(lateral, offset)
-        .addScaledVector(UP, surfaceContour);
+      vertex.set(center.x - offset, center.y + surfaceContour, center.z);
 
       positions.push(vertex.x, vertex.y, vertex.z);
       longitudinal.push(progress);
@@ -126,6 +107,34 @@ export function createRiverGeometry(
     }
   }
 
+  if (withTributaries) {
+    for (const side of [-1, 1]) {
+      const first = positions.length / 3;
+      const start = tributaryMouth(side) - 0.33;
+      const steps = Math.round(longitudinalSegments * 0.35);
+      const columns = 12;
+      for (let row = 0; row <= steps; row++) {
+        const t = start + (0.35 * row) / steps;
+        const { offset, width } = tributaryAt(t, side);
+        curve.getPointAt(t, center);
+        for (let col = 0; col <= columns; col++) {
+          const across = (2 * col) / columns - 1;
+          const x = center.x - offset - across * width * 1.3;
+          // Dip under the main surface at the join to avoid a hard end cap.
+          positions.push(x, center.y - 0.09, center.z);
+          longitudinal.push(t);
+          acrossValues.push(across);
+          uvs.push(col / columns, t);
+          if (row === steps || col === columns) continue;
+          const k = first + row * (columns + 1) + col;
+          const next = k + columns + 1;
+          indices.push(k, next, k + 1, next, next + 1, k + 1);
+        }
+      }
+    }
+  }
+
+  // The translucent main channel draws last, hiding the ends of its inlets.
   const rowSize = crossSegments + 1;
 
   for (let row = 0; row < longitudinalSegments; row += 1) {
@@ -160,7 +169,7 @@ export function createRiverGeometry(
 
 export function createRiverSkirtGeometry(
   curve: CatmullRomCurve3,
-  longitudinalSegments = 360,
+  longitudinalSegments = RIVER_SEGMENTS,
 ) {
   const geometry = new BufferGeometry();
   const positions: number[] = [];
@@ -169,8 +178,6 @@ export function createRiverSkirtGeometry(
   const indices: number[] = [];
 
   const center = new Vector3();
-  const tangent = new Vector3();
-  const lateral = new Vector3();
   const top = new Vector3();
   const bottom = new Vector3();
 
@@ -180,14 +187,14 @@ export function createRiverSkirtGeometry(
 
     for (let row = 0; row <= longitudinalSegments; row += 1) {
       const progress = row / longitudinalSegments;
-      getRiverFrame(curve, progress, center, tangent, lateral);
+      curve.getPointAt(progress, center);
       const offset = getBankOffset(progress, side);
       const depth =
         0.045 +
         smootherStep((progress - 0.08) / 0.92) *
           Math.min(0.7, getRiverHalfWidth(progress) * 0.095);
 
-      top.copy(center).addScaledVector(lateral, offset);
+      top.set(center.x - offset, center.y, center.z);
       top.y -= 0.004 + smootherStep(progress) * 0.035;
       bottom.copy(top);
       bottom.y -= depth;

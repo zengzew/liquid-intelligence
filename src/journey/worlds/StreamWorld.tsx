@@ -133,25 +133,27 @@ export default function StreamWorld({
   });
 
   return (
-    <group ref={groupRef}>
-      <mesh
-        geometry={leftGeometry}
-        material={leftMaterial}
-        frustumCulled={false}
-        renderOrder={5}
-      />
-      <mesh
-        geometry={rightGeometry}
-        material={rightMaterial}
-        frustumCulled={false}
-        renderOrder={5}
-      />
+    <>
+      <group ref={groupRef}>
+        <mesh
+          geometry={leftGeometry}
+          material={leftMaterial}
+          frustumCulled={false}
+          renderOrder={5}
+        />
+        <mesh
+          geometry={rightGeometry}
+          material={rightMaterial}
+          frustumCulled={false}
+          renderOrder={5}
+        />
+      </group>
       <pointLight
         ref={lightRef}
         position={[fieldPosition.x - 1.4, fieldPosition.y + 3.4, fieldPosition.z]}
         distance={13}
         decay={2}
       />
-    </group>
+    </>
   );
 }

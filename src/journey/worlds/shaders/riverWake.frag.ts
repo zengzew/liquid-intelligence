@@ -1,4 +1,4 @@
-const bookCastResonanceFragmentShader = /* glsl */ `
+const riverWakeFragmentShader = /* glsl */ `
   uniform vec3 uMorningColor;
   uniform float uMotionScale;
   uniform vec3 uNightColor;
@@ -11,12 +11,15 @@ const bookCastResonanceFragmentShader = /* glsl */ `
   #include <common>
   #include <fog_pars_fragment>
 
-  float resonanceBand(float coordinate, float center, float width) {
-    return 1.0 - smoothstep(
-      width,
-      width * 2.35,
-      abs(coordinate - center)
-    );
+  // Two voices trace intersecting wakes through the same bend.
+  float wake(float x, float y, float phase) {
+    float bend = 0.37 * sin(y * 7.4 + 0.6 + phase + uTime * 0.24);
+    float d = x - bend + sin(y * 37.0 - uTime + phase) * 0.024;
+    float ripples = sin(y * 158.0 - uTime * 2.6 + x * 13.8);
+    float filament = 1.0 - smoothstep(0.003, 0.028 + fwidth(d), abs(d + ripples * 0.012));
+    float wash = exp(-d * d * 39.0);
+    float broken = sin(x * 11.0 + y * 41.0 - uTime * 0.8 + phase + ripples);
+    return (0.31 * filament + 0.17 * wash) * (0.33 + 0.67 * smoothstep(-0.3, 0.8, broken));
   }
 
   void main() {
@@ -26,33 +29,8 @@ const bookCastResonanceFragmentShader = /* glsl */ `
       0.008 *
       uMotionScale;
     float bandCoordinate = vResonanceUv.y + slowDrift;
-    float bands =
-      resonanceBand(bandCoordinate, 0.22, 0.018) +
-      resonanceBand(bandCoordinate, 0.5, 0.021) +
-      resonanceBand(bandCoordinate, 0.78, 0.017);
-
-    float interruptionA =
-      sin(
-        across * 5.8 +
-        vResonanceUv.y * 8.0 -
-        uTime * 0.13
-      ) *
-      0.5 +
-      0.5;
-    float interruptionB =
-      sin(
-        across * 9.6 -
-        vResonanceUv.y * 5.0 +
-        uTime * 0.07
-      ) *
-      0.5 +
-      0.5;
-    float broken =
-      smoothstep(
-        0.26,
-        0.66,
-        interruptionA * 0.68 + interruptionB * 0.32
-      );
+    float bands = wake(across, bandCoordinate, 0.0)
+                + wake(across, bandCoordinate, 2.7);
     float edgeFade =
       1.0 - smoothstep(0.64, 0.98, abs(across));
     float lengthFade =
@@ -65,7 +43,7 @@ const bookCastResonanceFragmentShader = /* glsl */ `
       bands *
       edgeFade *
       lengthFade *
-      (0.028 + broken * mix(0.15, 0.095, uTheme));
+      mix(1.0, 0.75, uTheme);
 
     if (alpha < 0.003) {
       discard;
@@ -79,4 +57,4 @@ const bookCastResonanceFragmentShader = /* glsl */ `
   }
 `;
 
-export default bookCastResonanceFragmentShader;
+export default riverWakeFragmentShader;

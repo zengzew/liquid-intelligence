@@ -1,7 +1,7 @@
 export type JourneyChapterId =
   | "origin"
   | "stream"
-  | "bookcast"
+  | "river"
   | "confluence"
   | "ocean";
 
@@ -32,7 +32,7 @@ export const JOURNEY_CHAPTERS = [
     end: 0.37,
   },
   {
-    id: "bookcast",
+    id: "river",
     index: 2,
     label: "River",
     start: 0.3,
@@ -125,7 +125,7 @@ export function getJourneyChapterTextPresence(
     );
   }
 
-  if (progress <= chapter.focus + plateauAfter) {
+  if (!next || progress <= chapter.focus + plateauAfter) {
     return 1;
   }
 

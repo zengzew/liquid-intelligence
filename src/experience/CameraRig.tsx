@@ -1,25 +1,12 @@
 import { useMemo, useRef } from "react";
 import type { MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import {
-  CatmullRomCurve3,
-  MathUtils,
-  PerspectiveCamera,
-  Vector3,
-} from "three";
+import { CatmullRomCurve3, MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { JourneyProgress } from "./LiquidExperience";
 
 interface CameraRigProps {
   curve: CatmullRomCurve3;
   progressRef: MutableRefObject<JourneyProgress>;
-}
-
-interface CameraShot {
-  at: number;
-  position: Vector3;
-  target: Vector3;
-  fov: number;
-  roll: number;
 }
 
 interface CameraShotSpec {
@@ -32,6 +19,7 @@ interface CameraShotSpec {
   lateral?: number;
   fov: number;
   roll: number;
+  offset?: number;
 }
 
 /**
@@ -45,33 +33,47 @@ interface CameraShotSpec {
  */
 const DESKTOP_SHOT_SPECS: CameraShotSpec[] = [
   {
+    at: 0,
+    positionAt: 0.005,
+    targetAt: 0.071,
+    height: 16,
+    targetHeight: 0.1,
+    lateral: -1.25,
+    fov: 37,
+    roll: -0.027,
+    offset: 0.184,
+  },
+  {
     at: 0.03,
     positionAt: 0.012,
     targetAt: 0.075,
     height: 14.5,
     targetHeight: 0.12,
-    lateral: -0.45,
+    lateral: -1.1,
     fov: 38,
     roll: -0.004,
+    offset: 0.19,
   },
   {
     at: 0.22,
-    positionAt: 0.04,
-    targetAt: 0.3,
-    height: 11.5,
+    positionAt: 0.032,
+    targetAt: 0.233,
+    height: 13.6,
     targetHeight: 0.24,
     lateral: -0.65,
     fov: 39,
     roll: -0.018,
+    offset: 0.075,
   },
   {
     at: 0.46,
     positionAt: 0.05,
     targetAt: 0.535,
-    height: 14,
-    targetHeight: 0.46,
+    height: 14.6,
+    targetHeight: 0.16,
     lateral: -1.15,
-    fov: 30,
+    fov: 32,
+    offset: 0.1,
     roll: -0.016,
   },
   {
@@ -82,6 +84,7 @@ const DESKTOP_SHOT_SPECS: CameraShotSpec[] = [
     targetHeight: 0.68,
     lateral: -0.95,
     fov: 34,
+    offset: 0.085,
     roll: -0.012,
   },
   {
@@ -92,16 +95,18 @@ const DESKTOP_SHOT_SPECS: CameraShotSpec[] = [
     targetHeight: 0.98,
     lateral: -0.55,
     fov: 39,
+    offset: 0.065,
     roll: -0.006,
   },
   {
     at: 0.7,
-    positionAt: 0.34,
+    positionAt: 0.245,
     targetAt: 0.75,
-    height: 9,
+    height: 10.6,
     targetHeight: 1.34,
     lateral: -0.15,
-    fov: 44,
+    fov: 43,
+    offset: 0.075,
     roll: 0.001,
   },
   {
@@ -130,23 +135,36 @@ const DESKTOP_SHOT_SPECS: CameraShotSpec[] = [
 
 const MOBILE_SHOT_SPECS: CameraShotSpec[] = [
   {
+    at: 0,
+    positionAt: 0.006,
+    targetAt: 0.054,
+    height: 14.8,
+    targetHeight: 0.1,
+    lateral: -0.47,
+    fov: 39,
+    roll: -0.02,
+    offset: 0.138,
+  },
+  {
     at: 0.03,
-    positionAt: 0.012,
-    targetAt: 0.075,
-    height: 15.2,
+    positionAt: 0.01,
+    targetAt: 0.059,
+    height: 14,
     targetHeight: 0.12,
-    lateral: -0.25,
-    fov: 53,
+    lateral: -0.53,
+    fov: 40,
     roll: -0.003,
+    offset: 0.17,
   },
   {
     at: 0.22,
     positionAt: 0.03,
-    targetAt: 0.3,
-    height: 13,
+    targetAt: 0.235,
+    height: 14,
     targetHeight: 0.36,
     lateral: -0.35,
-    fov: 53,
+    fov: 56,
+    offset: 0.08,
     roll: -0.012,
   },
   {
@@ -157,6 +175,7 @@ const MOBILE_SHOT_SPECS: CameraShotSpec[] = [
     targetHeight: 0.72,
     lateral: -0.45,
     fov: 44,
+    offset: -0.066,
     roll: -0.012,
   },
   {
@@ -181,12 +200,13 @@ const MOBILE_SHOT_SPECS: CameraShotSpec[] = [
   },
   {
     at: 0.7,
-    positionAt: 0.32,
+    positionAt: 0.215,
     targetAt: 0.75,
-    height: 11,
+    height: 13.5,
     targetHeight: 1.56,
     lateral: -0.08,
-    fov: 52,
+    fov: 58,
+    offset: 0.025,
     roll: 0.001,
   },
   {
@@ -215,11 +235,8 @@ const MOBILE_SHOT_SPECS: CameraShotSpec[] = [
 
 const WORLD_UP = new Vector3(0, 1, 0);
 
-function createCameraShots(
-  curve: CatmullRomCurve3,
-  specs: CameraShotSpec[],
-) {
-  return specs.map((spec) => {
+function createCameraShots(curve: CatmullRomCurve3, specs: CameraShotSpec[]) {
+  const shots = specs.map((spec) => {
     const position = curve.getPointAt(spec.positionAt);
     const positionTangent = curve.getTangentAt(spec.positionAt).normalize();
     const lateral = new Vector3()
@@ -234,29 +251,59 @@ function createCameraShots(
     target.addScaledVector(targetTangent, spec.targetLead ?? 0);
     target.y = spec.targetHeight;
 
+    const direction = target.sub(position);
     return {
-      at: spec.at,
       position,
-      target,
-      fov: spec.fov,
-      roll: spec.roll,
+      pitch: Math.atan2(-direction.y, Math.hypot(direction.x, direction.z)),
+      yaw: Math.atan2(direction.x, -direction.z),
+      distance: direction.length(),
     };
   });
-}
 
-function smootherStep(value: number) {
-  const clamped = MathUtils.clamp(value, 0, 1);
-  return clamped * clamped * clamped * (clamped * (clamped * 6 - 15) + 10);
-}
-
-function findShotPair(shots: CameraShot[], progress: number) {
-  for (let index = 0; index < shots.length - 1; index += 1) {
-    if (progress <= shots[index + 1].at) {
-      return [shots[index], shots[index + 1]] as const;
-    }
+  // Interpolate each channel with a common tangent on either side of a
+  // keyframe. Only an actual change of direction should slow to a stop.
+  function track(values: number[]) {
+    const slopes = values
+      .slice(1)
+      .map((v, i) => (v - values[i]) / (specs[i + 1].at - specs[i].at));
+    const tangent = values.map((_, i) => {
+      const left = slopes[i - 1] ?? slopes[0];
+      const right = slopes[i] ?? slopes[slopes.length - 1];
+      return left * right > 0 ? (2 * left * right) / (left + right) : 0;
+    });
+    return (i: number, t: number, span: number) =>
+      MathUtils.lerp(values[i], values[i + 1], t * t * (3 - 2 * t)) +
+      span * t * (1 - t) * ((1 - t) * tangent[i] - t * tangent[i + 1]);
   }
 
-  return [shots[shots.length - 2], shots[shots.length - 1]] as const;
+  const x = track(shots.map((s) => s.position.x));
+  const y = track(shots.map((s) => s.position.y));
+  const z = track(shots.map((s) => s.position.z));
+  const pitch = track(shots.map((s) => s.pitch));
+  const yaw = track(shots.map((s) => s.yaw));
+  const distance = track(shots.map((s) => s.distance));
+  const roll = track(specs.map((s) => s.roll));
+  const fov = track(specs.map((s) => s.fov));
+  const offset = track(specs.map((s) => s.offset ?? 0));
+
+  return (progress: number, position: Vector3, target: Vector3) => {
+    let i = 0;
+    while (i < specs.length - 2 && progress > specs[i + 1].at) i++;
+    const span = specs[i + 1].at - specs[i].at;
+    const t = MathUtils.clamp((progress - specs[i].at) / span, 0, 1);
+    const p = pitch(i, t, span);
+    const a = yaw(i, t, span);
+    position.set(x(i, t, span), y(i, t, span), z(i, t, span));
+    target
+      .set(Math.sin(a) * Math.cos(p), -Math.sin(p), -Math.cos(a) * Math.cos(p))
+      .multiplyScalar(distance(i, t, span))
+      .add(position);
+    return {
+      roll: roll(i, t, span),
+      fov: fov(i, t, span),
+      offset: offset(i, t, span),
+    };
+  };
 }
 
 export default function CameraRig({ curve, progressRef }: CameraRigProps) {
@@ -282,21 +329,11 @@ export default function CameraRig({ curve, progressRef }: CameraRigProps) {
 
   useFrame(({ camera, clock, pointer, size }, delta) => {
     const progress = progressRef.current.current;
-    const shots =
-      size.width < 700 ? shotsByViewport.mobile : shotsByViewport.desktop;
-    const [from, to] = findShotPair(shots, progress);
-    const localProgress = smootherStep(
-      (progress - from.at) / Math.max(0.0001, to.at - from.at),
-    );
+    const mobile = size.width <= 700 && size.width <= size.height;
+    const shots = mobile ? shotsByViewport.mobile : shotsByViewport.desktop;
+    const shot = shots(progress, cameraPosition.current, cameraTarget.current);
 
-    cameraPosition.current.lerpVectors(
-      from.position,
-      to.position,
-      localProgress,
-    );
-    cameraTarget.current.lerpVectors(from.target, to.target, localProgress);
-
-    const pointerScale = size.width < 700 ? 0.08 : 0.26;
+    const pointerScale = mobile ? 0.08 : 0.26;
     pointerOffset.current.x = MathUtils.damp(
       pointerOffset.current.x,
       reducedMotion ? 0 : pointer.x * pointerScale,
@@ -328,9 +365,7 @@ export default function CameraRig({ curve, progressRef }: CameraRigProps) {
     cameraTarget.current.y += scrollMomentum.current * 0.08;
 
     if (clock.elapsedTime - lastTelemetryAt.current > 0.25) {
-      cameraDirection.current
-        .copy(cameraTarget.current)
-        .sub(camera.position);
+      cameraDirection.current.copy(cameraTarget.current).sub(camera.position);
       const horizontalDistance = Math.hypot(
         cameraDirection.current.x,
         cameraDirection.current.z,
@@ -339,8 +374,7 @@ export default function CameraRig({ curve, progressRef }: CameraRigProps) {
         Math.atan2(-cameraDirection.current.y, horizontalDistance),
       );
 
-      document.documentElement.dataset.cameraPitch =
-        downwardPitch.toFixed(1);
+      document.documentElement.dataset.cameraPitch = downwardPitch.toFixed(1);
       document.documentElement.dataset.cameraDirection =
         cameraTarget.current.z < camera.position.z ? "downstream" : "upstream";
       document.documentElement.dataset.cameraPosition = camera.position
@@ -356,22 +390,34 @@ export default function CameraRig({ curve, progressRef }: CameraRigProps) {
 
     camera.lookAt(cameraTarget.current);
     camera.rotateZ(
-      MathUtils.lerp(from.roll, to.roll, localProgress) +
-        pointer.x * (size.width < 700 ? 0.0008 : 0.0018) +
+      shot.roll +
+        (reducedMotion ? 0 : pointer.x) * (mobile ? 0.0008 : 0.0018) +
         scrollMomentum.current * 0.005,
     );
 
     if (camera instanceof PerspectiveCamera) {
-      const nextFov =
-        MathUtils.lerp(from.fov, to.fov, localProgress) +
-        Math.abs(scrollMomentum.current) * 0.42;
+      const nextFov = shot.fov + Math.abs(scrollMomentum.current) * 0.42;
 
-      if (Math.abs(camera.fov - nextFov) > 0.001) {
+      // Shift the lens, keeping the authored downstream pitch and heading.
+      const shift = -size.width * shot.offset;
+      if (
+        Math.abs(camera.fov - nextFov) > 0.001 ||
+        camera.view?.offsetX !== shift ||
+        camera.view.width !== size.width ||
+        camera.view.height !== size.height
+      ) {
         camera.fov = nextFov;
-        camera.updateProjectionMatrix();
+        camera.setViewOffset(
+          size.width,
+          size.height,
+          shift,
+          0,
+          size.width,
+          size.height,
+        );
       }
     }
-  });
+  }, -1);
 
   return null;
 }

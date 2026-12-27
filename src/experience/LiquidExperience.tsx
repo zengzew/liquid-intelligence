@@ -6,6 +6,7 @@ import {
   type WebGLRenderer,
 } from "three";
 import type { ExperienceTheme } from "../App";
+import type { ProjectSelection } from "../journey/projects";
 import type { WaterMaterialVariant } from "../water/materialVariants";
 import ExperienceScene from "./ExperienceScene";
 import FrameMonitor from "./FrameMonitor";
@@ -17,6 +18,7 @@ export interface JourneyProgress {
 }
 
 interface LiquidExperienceProps {
+  selection: ProjectSelection;
   material: WaterMaterialVariant;
   showJourneyWorlds: boolean;
   theme: ExperienceTheme;
@@ -32,6 +34,7 @@ function configureRenderer(renderer: WebGLRenderer) {
 }
 
 export default function LiquidExperience({
+  selection,
   material,
   showJourneyWorlds,
   theme,
@@ -56,6 +59,7 @@ export default function LiquidExperience({
       }}
     >
       <ExperienceScene
+        selection={selection}
         material={material}
         showJourneyWorlds={showJourneyWorlds}
         theme={theme}

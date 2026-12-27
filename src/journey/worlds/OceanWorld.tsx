@@ -1,450 +1,109 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
-  AdditiveBlending,
-  Color,
-  DoubleSide,
   MathUtils,
-  NormalBlending,
-  PlaneGeometry,
-  ShaderMaterial,
-  UniformsLib,
-  UniformsUtils,
-  Vector3,
-  type Group,
+  type Mesh,
+  type PlaneGeometry,
+  type ShaderMaterial,
+  type Texture,
 } from "three";
-import { JOURNEY_CHAPTERS, getJourneyChapterPresence } from "../chapters";
+import waterLightGlsl from "../../water/shaders/waterLight.glsl";
+import type { WaterSurface } from "../../water/useWaterSurface";
 import { dampThemeMix, type LiquidWorldProps } from "./shared";
 
-/**
- * Authored ocean finale.
- *
- * The previous implementation reused a blurred MeshPhysicalMaterial and read
- * as a foggy blob with a hard plane edge — the weakest memory of the whole
- * journey, exactly where the metaphor should peak. This replacement is a
- * purpose-built GLSL sea:
- *
- * - distance-graded body colour that melts into the scene background before
- *   the camera far-plane, so the horizon always reads and no clip edge shows
- * - a moon/sun glitter path computed in world space (view azimuth vs a fixed
- *   horizon direction), broken by streak noise and sharpened sparkle octaves
- * - a sinus-smoothed, dithered horizon glow (Prior's gradient trick) that
- *   anchors the final composition and gives the eye a destination
- * - gentle long swells that flatten with distance so the far sea stays calm
- * - a tide-advance reveal: the sea emerges at the horizon first and spreads
- *   toward the camera, so the river visibly becomes the ocean instead of
- *   cross-fading into it
- * - a downstream-facing horizon on the negative-Z journey axis, matching the
- *   camera's source-to-ocean travel direction
- */
-
-const NIGHT_NEAR = new Color("#0d1b1e");
-const MORNING_NEAR = new Color("#7d918d");
-const NIGHT_FAR = new Color("#101a1b");
-const MORNING_FAR = new Color("#e4ddcd");
-const NIGHT_BACKGROUND = new Color("#05090b");
-const MORNING_BACKGROUND = new Color("#eae4d7");
-const SEA_LEVEL = -0.64;
-const OCEAN_CENTER_Z = -105;
-const HORIZON_Z = -216;
-const NIGHT_PATH = new Color("#c7d4d1");
-const MORNING_PATH = new Color("#f0c384");
-const NIGHT_HORIZON_LIFT = new Color("#11191a");
-const MORNING_HORIZON_LIFT = new Color("#efe4cf");
-const NIGHT_GLOW = new Color("#b9c7c4");
-const MORNING_GLOW = new Color("#eecfa0");
-
-const oceanSurfaceVertexShader = /* glsl */ `
-  uniform float uMotionScale;
+const oceanVertex = /* glsl */ `
   uniform float uTime;
-
-  varying vec2 vOceanUv;
-  varying vec3 vOceanWorldPosition;
+  varying vec3 vSea;
 
   void main() {
-    vOceanUv = uv;
-
-    vec4 flatWorldPosition = modelMatrix * vec4(position, 1.0);
-    float cameraDistance = distance(
-      flatWorldPosition.xz,
-      cameraPosition.xz
-    );
-    float distanceCalm = exp(-cameraDistance * 0.014);
-
-    vec3 transformed = position;
+    // Pack the grid near the viewer and stretch the last rows to the horizon.
+    float reach = uv.y * (32.0 + 560.0 * uv.y * uv.y);
+    vec2 p = vec2((uv.x - 0.5) * (42.0 + 2.8 * reach), -reach);
     float swell =
-      sin(position.x * 0.105 + uTime * 0.16) * 0.055 +
-      sin(position.y * 0.082 - uTime * 0.11) * 0.04 +
-      sin((position.x + position.y) * 0.05 + uTime * 0.085) * 0.028;
-
-    transformed.z += swell * distanceCalm * uMotionScale;
-
-    vec4 worldPosition = modelMatrix * vec4(transformed, 1.0);
-    vOceanWorldPosition = worldPosition.xyz;
-
-    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      sin(0.82 * p.y + 0.25 * p.x + uTime * 0.62) * 0.061 +
+      sin(1.72 * p.y - 0.33 * p.x + uTime * 0.85) * 0.034 +
+      sin(0.46 * p.y - 0.51 * p.x - uTime * 0.27) * 0.043;
+    vSea = vec3(p.x, -0.64 + swell * exp(-0.025 * reach), p.y + cameraPosition.z);
+    gl_Position = projectionMatrix * viewMatrix * vec4(vSea, 1.0);
+    // Only the unoccluded, distant water goes beyond the scene's far plane.
+    gl_Position.z = min(gl_Position.z, gl_Position.w * 0.99999);
   }
 `;
 
-const oceanSurfaceFragmentShader = /* glsl */ `
+const oceanFragment = /* glsl */ `
   uniform float uAdvance;
-  uniform vec3 uBackgroundColor;
-  uniform vec3 uFarColor;
-  uniform vec3 uHorizonLiftColor;
-  uniform float uMotionScale;
-  uniform vec3 uNearColor;
-  uniform vec3 uPathColor;
-  uniform float uPresence;
   uniform float uTheme;
   uniform float uTime;
-
-  varying vec2 vOceanUv;
-  varying vec3 vOceanWorldPosition;
-
-  float oceanHash(vec2 value) {
-    value = fract(value * vec2(123.34, 456.21));
-    value += dot(value, value + 45.32);
-    return fract(value.x * value.y);
-  }
-
-  float oceanNoise(vec2 value) {
-    vec2 index = floor(value);
-    vec2 fraction = fract(value);
-    fraction = fraction * fraction * (3.0 - 2.0 * fraction);
-    float a = oceanHash(index);
-    float b = oceanHash(index + vec2(1.0, 0.0));
-    float c = oceanHash(index + vec2(0.0, 1.0));
-    float d = oceanHash(index + vec2(1.0, 1.0));
-    return mix(mix(a, b, fraction.x), mix(c, d, fraction.x), fraction.y);
-  }
+  uniform sampler2D uNormals;
+  varying vec3 vSea;
+  ${waterLightGlsl}
 
   void main() {
-    vec2 toFragment = vOceanWorldPosition.xz - cameraPosition.xz;
-    float distanceToFragment = max(length(toFragment), 0.001);
-    vec2 viewDirectionXZ = toFragment / distanceToFragment;
-
-    // Body colour: near body -> far body, so the sea has depth before fog.
-    float depthBlend = smoothstep(5.0, 105.0, distanceToFragment);
-    vec3 seaColor = mix(uNearColor, uFarColor, depthBlend);
-
-    // Broad tonal mottling so the surface never reads as flat fill.
-    float mottle = oceanNoise(
-      vOceanWorldPosition.xz * 0.075 +
-      vec2(uTime * 0.014, -uTime * 0.019)
-    );
-    float fineMottle = oceanNoise(
-      vec2(
-        vOceanWorldPosition.x * 0.52,
-        vOceanWorldPosition.z * 0.21 - uTime * 0.03
-      )
-    );
-    seaColor *=
-      1.0 +
-      (mottle - 0.5) * mix(0.14, 0.1, uTheme) +
-      (fineMottle - 0.5) * mix(0.05, 0.075, uTheme);
-
-    // Glitter path toward the horizon: a tight world-space azimuth band on
-    // the journey axis, widened by long streaks and sharpened sparkle.
-    float alignment = max(dot(viewDirectionXZ, vec2(0.0, -1.0)), 0.0);
-    float pathBand = pow(alignment, mix(110.0, 150.0, uTheme));
-    float grazing = pow(
-      1.0 -
-        clamp(
-          (cameraPosition.y - vOceanWorldPosition.y) / distanceToFragment,
-          0.0,
-          1.0
-        ),
-      2.0
-    );
-    float longStreak = pow(
-      oceanNoise(
-        vec2(
-          vOceanWorldPosition.x * 1.35,
-          vOceanWorldPosition.z * 0.14 - uTime * 0.045
-        )
-      ),
-      3.0
-    );
-    // Anisotropic sparkle: stretched along the view axis so highlights read
-    // as moonlight streaks on swell, not isotropic grain.
-    float sparkleA = oceanNoise(
-      vec2(vOceanWorldPosition.x * 3.1, vOceanWorldPosition.z * 0.52) +
-      vec2(uTime * 0.05, -uTime * 0.085) * max(uMotionScale, 0.15)
-    );
-    float sparkleB = oceanNoise(
-      vec2(vOceanWorldPosition.x * 7.4, vOceanWorldPosition.z * 1.15) +
-      vec2(-uTime * 0.061, -uTime * 0.14) * max(uMotionScale, 0.15)
-    );
-    float sparkle = pow(sparkleA * 0.6 + sparkleB * 0.4, 5.5) * 1.75;
-    float sparkleFade = exp(-distanceToFragment * 0.017);
-    float nearCalm = smoothstep(2.5, 11.0, distanceToFragment);
-
-    float broadPath =
-      pathBand *
-      (0.16 + longStreak * 0.5) *
-      (0.3 + grazing * 0.9);
-    float glitterPath =
-      pathBand *
-      sparkle *
-      sparkleFade *
-      nearCalm *
-      (0.35 + grazing * 0.85);
-    seaColor +=
-      uPathColor *
-      (broadPath * mix(0.52, 0.42, uTheme) +
-        glitterPath * mix(0.9, 0.72, uTheme));
-
-    // Faint luminous lift where sea meets sky, so the horizon line exists
-    // even before the glow sprite is noticed.
-    float horizonBand =
-      smoothstep(64.0, 112.0, distanceToFragment) *
-      (1.0 - smoothstep(118.0, 136.0, distanceToFragment));
-    seaColor = mix(
-      seaColor,
-      uHorizonLiftColor,
-      horizonBand * mix(0.5, 0.42, uTheme)
-    );
-
-    // Manual fog: melt into the exact background colour and force the melt
-    // to complete before the camera far-plane, hiding the clip boundary.
-    float fogDensity = mix(0.0125, 0.0078, uTheme);
-    float fogFactor = 1.0 - exp(-pow(distanceToFragment * fogDensity, 2.0));
-    fogFactor = max(fogFactor, smoothstep(76.0, 112.0, distanceToFragment));
-    vec3 color = mix(seaColor, uBackgroundColor, fogFactor);
-
-    // Tide advance: the sea emerges at the horizon first and spreads toward
-    // the camera, so the river visibly becomes the ocean rather than being
-    // replaced by it.
-    float tideRadius = mix(150.0, -20.0, uAdvance);
-    float tideMask =
-      smoothstep(tideRadius - 30.0, tideRadius + 5.0, distanceToFragment);
-
-    // Fade every plane border so no geometry edge can ever appear.
-    float edgeFade =
-      smoothstep(0.0, 0.05, vOceanUv.x) *
-      (1.0 - smoothstep(0.95, 1.0, vOceanUv.x)) *
-      smoothstep(0.0, 0.04, vOceanUv.y) *
-      (1.0 - smoothstep(0.96, 1.0, vOceanUv.y));
-
-    float arrival = smoothstep(0.06, 0.92, uAdvance);
-    float alpha =
-      uPresence *
-      arrival *
-      tideMask *
-      edgeFade *
-      mix(0.97, 0.99, uTheme);
-
-    if (alpha < 0.004) {
-      discard;
-    }
-
-    gl_FragColor = vec4(color, alpha);
-
-    #include <tonemapping_fragment>
+    vec3 view = vSea - cameraPosition;
+    float reach = length(view.xz);
+    float front = mix(125.0, -24.0, uAdvance);
+    float tide = smoothstep(front - 35.0, front + 12.0, reach);
+    vec3 ray = normalize(view);
+    vec2 p = vSea.xz * vec2(1.0, -1.0);
+    vec2 slope = waterSlope(uNormals, p, uTime);
+    vec3 normal = normalize(cross(dFdx(vSea), dFdy(vSea)));
+    slope += normal.xz * 0.52;
+    slope += impactSlope(vSea.xz, uTime);
+    vec3 color = waterLight(ray, slope, p, 0.0, 1.0, uTime, uTheme);
+    vec3 haze = skyLight(ray, uTheme);
+    color = mix(color, haze, 0.58 * smoothstep(24.0, 190.0, reach));
+    color += (grain(gl_FragCoord.xy) - 0.5) * 0.014;
+    gl_FragColor = sRGBTransferEOTF(vec4(color, tide * smoothstep(0.0, 0.42, uAdvance)));
     #include <colorspace_fragment>
   }
 `;
-
-const horizonGlowVertexShader = /* glsl */ `
-  varying vec2 vGlowUv;
-
-  void main() {
-    vGlowUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const horizonGlowFragmentShader = /* glsl */ `
-  uniform vec3 uGlowColor;
-  uniform float uGlowStrength;
-  uniform float uPresence;
-
-  varying vec2 vGlowUv;
-
-  float glowHash(vec2 value) {
-    value = fract(value * vec2(123.34, 456.21));
-    value += dot(value, value + 45.32);
-    return fract(value.x * value.y);
-  }
-
-  void main() {
-    vec2 point = (vGlowUv - 0.5) * vec2(1.0, 1.62);
-    float radial = max(0.0, 1.0 - length(point) * 2.0);
-
-    // Sinus-smoothed falloff with dither: no linear-gradient banding.
-    float falloff = sin(pow(radial, 1.9) * 1.5707963);
-    falloff += (glowHash(vGlowUv * 480.0) - 0.5) * 0.014;
-
-    // Slightly stronger toward the waterline so the glow feels seated on
-    // the sea rather than floating in the sky.
-    float waterlineSeat = mix(0.82, 1.0, smoothstep(0.12, 0.6, vGlowUv.y));
-
-    float alpha =
-      clamp(falloff, 0.0, 1.0) *
-      waterlineSeat *
-      uPresence *
-      uGlowStrength;
-
-    if (alpha < 0.003) {
-      discard;
-    }
-
-    gl_FragColor = vec4(uGlowColor, alpha);
-
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`;
-
-function createOceanSurfaceMaterial() {
-  return new ShaderMaterial({
-    uniforms: {
-      ...UniformsUtils.clone(UniformsLib.fog),
-      uAdvance: { value: 0 },
-      uBackgroundColor: { value: NIGHT_BACKGROUND.clone() },
-      uFarColor: { value: NIGHT_FAR.clone() },
-      uHorizonLiftColor: { value: NIGHT_HORIZON_LIFT.clone() },
-      uMotionScale: { value: 1 },
-      uNearColor: { value: NIGHT_NEAR.clone() },
-      uPathColor: { value: NIGHT_PATH.clone() },
-      uPresence: { value: 0 },
-      uTheme: { value: 0 },
-      uTime: { value: 0 },
-    },
-    vertexShader: oceanSurfaceVertexShader,
-    fragmentShader: oceanSurfaceFragmentShader,
-    blending: NormalBlending,
-    depthTest: false,
-    depthWrite: false,
-    fog: false,
-    side: DoubleSide,
-    toneMapped: true,
-    transparent: true,
-  });
-}
-
-function createHorizonGlowMaterial() {
-  return new ShaderMaterial({
-    uniforms: {
-      uGlowColor: { value: NIGHT_GLOW.clone() },
-      uGlowStrength: { value: 0.5 },
-      uPresence: { value: 0 },
-    },
-    vertexShader: horizonGlowVertexShader,
-    fragmentShader: horizonGlowFragmentShader,
-    blending: AdditiveBlending,
-    depthTest: false,
-    depthWrite: false,
-    fog: false,
-    side: DoubleSide,
-    toneMapped: true,
-    transparent: true,
-  });
-}
 
 export default function OceanWorld({
+  surface,
+  normals,
   progressRef,
   reducedMotion,
   theme,
-}: LiquidWorldProps) {
-  const groupRef = useRef<Group>(null);
+}: LiquidWorldProps & { normals: Texture; surface: WaterSurface }) {
+  const mesh = useRef<Mesh<PlaneGeometry, ShaderMaterial>>(null);
   const themeMix = useRef(theme === "morning" ? 1 : 0);
-  const surfaceGeometry = useMemo(
-    () => new PlaneGeometry(240, 320, 96, 128),
-    [],
-  );
-  const glowGeometry = useMemo(() => new PlaneGeometry(52, 17), []);
-  const surfaceMaterial = useMemo(createOceanSurfaceMaterial, []);
-  const glowMaterial = useMemo(createHorizonGlowMaterial, []);
-  const glowPosition = useMemo(
-    () => new Vector3(0.3, 2.04, HORIZON_Z),
-    [],
-  );
-
-  useEffect(
-    () => () => {
-      surfaceGeometry.dispose();
-      glowGeometry.dispose();
-      surfaceMaterial.dispose();
-      glowMaterial.dispose();
-    },
-    [glowGeometry, glowMaterial, surfaceGeometry, surfaceMaterial],
+  const initialUniforms = useMemo(
+    () => ({
+      uNormals: { value: normals },
+      uImpact: surface.uImpact,
+      uTime: { value: 0 },
+      uTheme: { value: themeMix.current },
+      uAdvance: { value: 0 },
+    }),
+    [normals, surface],
   );
 
   useFrame(({ clock }, delta) => {
-    const progress = progressRef.current.current;
-    const chapterPresence = getJourneyChapterPresence(
-      progress,
-      JOURNEY_CHAPTERS[4],
+    if (!mesh.current) return;
+    const uniforms = mesh.current.material.uniforms;
+    const advance = MathUtils.smoothstep(
+      progressRef.current.current,
+      0.625,
+      0.88,
     );
-    const presence = Math.max(
-      chapterPresence,
-      MathUtils.smoothstep(progress, 0.72, 0.88),
-    );
-    const advance = MathUtils.smoothstep(progress, 0.7, 0.88);
-    const glowPresence = MathUtils.smoothstep(progress, 0.76, 0.9);
-    const mix = dampThemeMix(themeMix, theme, reducedMotion, delta);
-    const time = reducedMotion ? 0 : clock.elapsedTime;
-
-    if (groupRef.current) {
-      groupRef.current.visible = presence > 0.004 || glowPresence > 0.004;
-    }
-
-    const surfaceUniforms = surfaceMaterial.uniforms;
-    surfaceUniforms.uTime.value = time;
-    surfaceUniforms.uTheme.value = mix;
-    surfaceUniforms.uPresence.value = MathUtils.lerp(
-      presence,
-      Math.sqrt(presence),
-      mix,
-    );
-    surfaceUniforms.uAdvance.value = advance;
-    surfaceUniforms.uMotionScale.value = reducedMotion ? 0.15 : 1;
-    (surfaceUniforms.uNearColor.value as Color)
-      .copy(NIGHT_NEAR)
-      .lerp(MORNING_NEAR, mix);
-    (surfaceUniforms.uFarColor.value as Color)
-      .copy(NIGHT_FAR)
-      .lerp(MORNING_FAR, mix);
-    (surfaceUniforms.uBackgroundColor.value as Color)
-      .copy(NIGHT_BACKGROUND)
-      .lerp(MORNING_BACKGROUND, mix);
-    (surfaceUniforms.uPathColor.value as Color)
-      .copy(NIGHT_PATH)
-      .lerp(MORNING_PATH, mix);
-    (surfaceUniforms.uHorizonLiftColor.value as Color)
-      .copy(NIGHT_HORIZON_LIFT)
-      .lerp(MORNING_HORIZON_LIFT, mix);
-
-    glowMaterial.uniforms.uPresence.value = glowPresence;
-    glowMaterial.uniforms.uGlowStrength.value = MathUtils.lerp(
-      0.5,
-      0.3,
-      mix,
-    );
-    (glowMaterial.uniforms.uGlowColor.value as Color)
-      .copy(NIGHT_GLOW)
-      .lerp(MORNING_GLOW, mix);
+    uniforms.uTheme.value = dampThemeMix(themeMix, theme, reducedMotion, delta);
+    uniforms.uTime.value = reducedMotion ? 0 : clock.elapsedTime;
+    uniforms.uAdvance.value = advance;
+    mesh.current.visible = advance > 0;
   });
 
   return (
-    <group ref={groupRef}>
-      <mesh
-        geometry={surfaceGeometry}
-        material={surfaceMaterial}
-        position={[0, SEA_LEVEL, OCEAN_CENTER_Z]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        frustumCulled={false}
-        renderOrder={7}
+    <mesh ref={mesh} frustumCulled={false} renderOrder={9}>
+      <planeGeometry args={[1, 1, 112, 168]} />
+      <shaderMaterial
+        uniforms={initialUniforms}
+        vertexShader={oceanVertex}
+        fragmentShader={oceanFragment}
+        transparent
+        depthTest
+        depthWrite={false}
+        toneMapped={false}
       />
-      <mesh
-        geometry={glowGeometry}
-        material={glowMaterial}
-        position={glowPosition}
-        rotation={[0, 0, 0]}
-        frustumCulled={false}
-        renderOrder={8}
-      />
-    </group>
+    </mesh>
   );
 }

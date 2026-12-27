@@ -16,6 +16,7 @@ import {
   ShaderMaterial,
 } from "three";
 import type { ExperienceTheme } from "../App";
+import atmosphereGlsl from "./atmosphere.glsl";
 import type { JourneyProgress } from "./LiquidExperience";
 
 interface EnvironmentProps {
@@ -31,10 +32,6 @@ const NIGHT_GROUND_LIGHT = new Color("#040708");
 const MORNING_GROUND_LIGHT = new Color("#a8afb0");
 const NIGHT_KEY_LIGHT = new Color("#d5d6d2");
 const MORNING_KEY_LIGHT = new Color("#ead7ba");
-const NIGHT_SKY_ZENITH = new Color("#04070a");
-const MORNING_SKY_ZENITH = new Color("#ded8cb");
-const NIGHT_SKY_HORIZON = new Color("#10201f");
-const MORNING_SKY_HORIZON = new Color("#f7f0e0");
 
 const skyBackdropVertexShader = /* glsl */ `
   varying vec3 vSkyDirection;
@@ -47,37 +44,48 @@ const skyBackdropVertexShader = /* glsl */ `
 `;
 
 const skyBackdropFragmentShader = /* glsl */ `
-  uniform vec3 uHorizonColor;
-  uniform vec3 uZenithColor;
-
+  uniform float uTheme;
+  uniform float uTime;
   varying vec3 vSkyDirection;
-
-  float skyHash(vec2 value) {
-    value = fract(value * vec2(123.34, 456.21));
-    value += dot(value, value + 45.32);
-    return fract(value.x * value.y);
-  }
+  ${atmosphereGlsl}
 
   void main() {
-    vec3 direction = normalize(vSkyDirection);
-    float horizonBand = exp(-pow(direction.y * 4.2, 2.0));
-    vec3 color = mix(uZenithColor, uHorizonColor, horizonBand);
+    vec3 ray = normalize(vSkyDirection);
+    vec3 color = skyLight(ray, uTheme);
+    if (ray.y > 0.0) {
+      // Look up into a receding cloud layer. Its upper ridges catch the sun.
+      vec2 p = ray.xz / (ray.y + 0.067) * vec2(0.78, 0.53);
+      p.x -= uTime * 0.008;
+      float drift = terrainNoise(p * 0.84);
+      float billow = terrainNoise(p * 1.83 + drift * 1.32);
+      float cloud = terrainNoise(p * 4.61 + billow * 1.13);
+      float detail = terrainNoise(p * 12.6 + cloud * 1.65);
+      float density = drift * 0.39 + billow * 0.32 + cloud * 0.19 + detail * 0.10;
+      float vapour = smoothstep(0.44, 0.745, density);
+      float light = length(ray.xy - vec2(-0.036, 0.071));
+      float depth = smoothstep(0.0, 0.06, ray.y) * exp(-abs(ray.y - 0.105) * 5.6);
+      float veil = depth * smoothstep(0.024, 0.165, light);
+      vec3 cloudTint = mix(vec3(0.042, 0.093, 0.178), vec3(0.91, 0.802, 0.78), uTheme);
+      float edge = exp(-abs(density - 0.555) * 12.0);
+      color = mix(color, cloudTint, vapour * veil * 0.64);
+      color += mix(vec3(0.105, 0.18, 0.22), vec3(0.43, 0.319, 0.216), uTheme) *
+               veil * edge * (0.32 + 0.65 * exp(-light * 3.0));
 
-    // Hash dither keeps the huge gradient free of banding.
-    color += (skyHash(gl_FragCoord.xy * 0.713) - 0.5) * 0.005;
-
-    gl_FragColor = vec4(color, 1.0);
-
-    #include <tonemapping_fragment>
+      vec2 field = ray.xy * 123.0;
+      vec2 cell = floor(field);
+      float magnitude = grain(cell);
+      vec2 centre = vec2(grain(cell + 1.7), grain(cell - 3.5)) * 0.7 + 0.15;
+      vec2 star = fract(field) - centre;
+      color += vec3(0.77, 0.87, 1.0) * smoothstep(0.985, 1.0, magnitude) *
+               exp(-125.0 * dot(star, star)) * smoothstep(0.10, 0.4, ray.y) *
+               (1.0 - uTheme) * (1.0 - vapour) * 0.76;
+    }
+    color += (grain(gl_FragCoord.xy) - 0.5) * 0.013;
+    gl_FragColor = sRGBTransferEOTF(vec4(color, 1.0));
     #include <colorspace_fragment>
   }
 `;
 
-/**
- * Camera-following gradient dome. Replaces the flat background colour with
- * a faint luminous band at the horizon, giving the void spatial depth in
- * both themes.
- */
 function SkyBackdrop({ theme }: { theme: ExperienceTheme }) {
   const meshRef = useRef<Mesh>(null);
   const themeValue = useRef(theme === "morning" ? 1 : 0);
@@ -85,8 +93,8 @@ function SkyBackdrop({ theme }: { theme: ExperienceTheme }) {
     () =>
       new ShaderMaterial({
         uniforms: {
-          uHorizonColor: { value: NIGHT_SKY_HORIZON.clone() },
-          uZenithColor: { value: NIGHT_SKY_ZENITH.clone() },
+          uTheme: { value: themeValue.current },
+          uTime: { value: 0 },
         },
         vertexShader: skyBackdropVertexShader,
         fragmentShader: skyBackdropFragmentShader,
@@ -101,7 +109,11 @@ function SkyBackdrop({ theme }: { theme: ExperienceTheme }) {
 
   useEffect(() => () => material.dispose(), [material]);
 
-  useFrame(({ camera }, delta) => {
+  const reducedMotion = useMemo(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)"),
+    [],
+  );
+  useFrame(({ camera, clock }, delta) => {
     themeValue.current = MathUtils.damp(
       themeValue.current,
       theme === "morning" ? 1 : 0,
@@ -115,12 +127,8 @@ function SkyBackdrop({ theme }: { theme: ExperienceTheme }) {
       meshRef.current.position.copy(camera.position);
     }
 
-    (material.uniforms.uZenithColor.value as Color)
-      .copy(NIGHT_SKY_ZENITH)
-      .lerp(MORNING_SKY_ZENITH, mix);
-    (material.uniforms.uHorizonColor.value as Color)
-      .copy(NIGHT_SKY_HORIZON)
-      .lerp(MORNING_SKY_HORIZON, mix);
+    material.uniforms.uTheme.value = mix;
+    if (!reducedMotion.matches) material.uniforms.uTime.value = clock.elapsedTime;
   });
 
   return (
