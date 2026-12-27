@@ -4,13 +4,12 @@
     "Helvetica Neue", "Neue Haas Grotesk Text Pro", "Avenir Next", Arial,
     sans-serif;
   font-family: var(--font-body);
-  --font-display:
-    "Bodoni 72", Didot, "Iowan Old Style", "Times New Roman", serif;
+  --font-display: "Jost Variable", "Avenir Next", sans-serif;
   font-synthesis: none;
   text-rendering: geometricPrecision;
-  --background: #05111c;
-  --foreground: #f3f4ef;
-  --muted: rgba(239, 245, 242, 0.8);
+  --background: #0f161b;
+  --foreground: #f6f5ee;
+  --muted: rgba(246, 247, 244, 0.85);
   --hairline: rgba(236, 236, 234, 0.2);
   --veil: rgba(3, 12, 21, 0.58);
   background: var(--background);
@@ -18,9 +17,9 @@
 
 :root[data-theme="morning"] {
   color-scheme: light;
-  --background: #f5f2ec;
-  --foreground: #282a2b;
-  --muted: rgba(31, 41, 44, 0.82);
+  --background: #e9e6dc;
+  --foreground: #162129;
+  --muted: rgba(20, 31, 35, 0.86);
   --hairline: rgba(40, 42, 43, 0.2);
   --veil: rgba(255, 246, 228, 0.62);
 }
@@ -113,14 +112,7 @@ button {
   mix-blend-mode: soft-light;
 }
 
-/* The fluid shader supplies the lighting and grain. Keep only a soft
-   contrast falloff at the corners for the persistent controls. */
-[data-material="fluid"] .canvas-shell::before {
-  background:
-    radial-gradient(ellipse 16% 17% at 95% 6%, var(--veil), transparent 80%),
-    radial-gradient(ellipse 20% 18% at 5% 6%, var(--veil), transparent 82%);
-}
-
+[data-material="fluid"] .canvas-shell::before,
 [data-material="fluid"] .canvas-shell::after {
   content: none;
 }
@@ -174,15 +166,33 @@ button {
 }
 
 .wordmark {
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.58em;
+  font: 480 13px/1 var(--font-display);
+  letter-spacing: 0.55em;
+}
+
+/* Anchor the falloff to the lettering and icon as the current passes
+   underneath, including when the safe area moves the header down. */
+[data-material="fluid"] :is(.wordmark, .theme-toggle) {
+  position: relative;
+}
+
+[data-material="fluid"] :is(.wordmark, .theme-toggle)::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: -56px -68px;
+  z-index: -1;
+  background-color: var(--background);
+  --falloff: radial-gradient(ellipse closest-side, #000 26%, transparent);
+  -webkit-mask-image: var(--falloff);
+  mask-image: var(--falloff);
+  opacity: 0.68;
+  transition: background-color 1.1s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .chapter {
   top: 32svh;
-  left: clamp(60px, 12.5vw, 220px);
+  left: clamp(60px, 9.1vw, 220px);
   margin: 0;
   opacity: var(--chapter-presence);
   pointer-events: none;
@@ -199,12 +209,12 @@ button {
 .chapter h1,
 .chapter h2 {
   font-family: var(--font-display);
-  font-weight: 300;
-  letter-spacing: -0.037em;
+  font-weight: 295;
+  letter-spacing: 0.015em;
 }
 
 .chapter h2 {
-  font-size: clamp(46px, 5.35vw, 88px);
+  font-size: clamp(38px, 5.35vw, 88px);
   line-height: 0.96;
   overflow-wrap: anywhere;
   text-wrap: balance;
@@ -213,10 +223,11 @@ button {
 .chapter__label,
 .chapter__role {
   color: var(--muted);
-  font-size: 10px;
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: clamp(10px, 0.77vw, 13px);
+  font-weight: 460;
   line-height: 1.35;
-  letter-spacing: 0.23em;
+  letter-spacing: 0.285em;
   text-transform: uppercase;
 }
 
@@ -225,24 +236,66 @@ button {
 }
 
 .chapter--origin h1 {
-  font-size: clamp(56px, 7.15vw, 120px);
-  line-height: 0.82;
+  font-size: min(4.72vw, 9.15svh, 100px);
+  line-height: 1;
+  font-weight: 350;
+  text-transform: uppercase;
 }
 
 .chapter--origin h1 span {
   display: block;
 }
 
+.chapter--origin h1 span:first-child {
+  font-size: 1.72em;
+  letter-spacing: 0.262em;
+  font-weight: 252;
+  margin-left: -0.045em;
+}
+
 .chapter--origin h1 span:last-child {
-  margin-top: 0.12em;
-  margin-left: 0.72em;
-  font-size: 0.78em;
-  font-style: italic;
-  letter-spacing: -0.044em;
+  font-size: 0.81em;
+  margin-top: 0.24em;
+  letter-spacing: 0.215em;
 }
 
 .chapter--origin .chapter__role {
-  margin-top: 34px;
+  margin-top: clamp(20px, 3.2svh, 38px);
+}
+
+/* The first line lifts away just ahead of the lower line as the ledge
+   drops out of the frame. Native scroll reverses the same displacement. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-material="fluid"] .canvas-shell canvas {
+    animation: sky-arrival 0.85s ease-out backwards;
+  }
+  [data-material="fluid"] .chapter--origin h1 span,
+  [data-material="fluid"] .chapter--origin .chapter__role {
+    animation: title-arrival 1s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  [data-material="fluid"] .chapter--origin h1 span:first-child {
+    transform: translateY(calc((var(--chapter-presence) - 1) * 0.34em));
+  }
+  [data-material="fluid"] .chapter--origin h1 span:last-child {
+    animation-delay: 0.09s;
+  }
+  [data-material="fluid"] .chapter--origin .chapter__role {
+    animation-delay: 0.18s;
+  }
+}
+
+@keyframes sky-arrival {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes title-arrival {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(4px);
+  }
 }
 
 .chapter--river {
@@ -337,7 +390,7 @@ button {
 .work__info {
   display: grid;
   align-items: start;
-  max-width: 350px;
+  max-width: min(31vw, 350px);
   margin-top: 22px;
   color: var(--muted);
   font-size: clamp(14px, 1.05vw, 16px);
@@ -580,7 +633,7 @@ button {
   }
 }
 
-@media (max-width: 700px) and (orientation: portrait) {
+@media (max-aspect-ratio: 11/10) {
   .canvas-shell::before {
     background:
       radial-gradient(ellipse 85% 52% at 8% 28%, var(--veil), transparent 94%),
@@ -607,7 +660,7 @@ button {
   }
 
   .chapter h2 {
-    font-size: clamp(36px, min(12.4vw, 6.5svh), 62px);
+    font-size: clamp(35px, min(11.85vw, 6.5svh), 62px);
   }
 
   .chapter__label,
@@ -617,16 +670,11 @@ button {
   }
 
   .chapter--origin h1 {
-    font-size: clamp(46px, 14vw, 62px);
-    line-height: 0.84;
-  }
-
-  .chapter--origin h1 span:last-child {
-    margin-left: 0.34em;
+    font-size: min(8.65vw, 55px);
   }
 
   .chapter--origin .chapter__role {
-    margin-top: 26px;
+    margin-top: 19px;
   }
 
   .work {
@@ -718,7 +766,34 @@ button {
   }
 }
 
-@media (max-height: 580px) and (orientation: landscape) {
+@media (min-width: 701px) and (max-aspect-ratio: 11/10) {
+  .interface-header {
+    padding: 3vw 5vw;
+  }
+  .chapter {
+    left: 8vw;
+    width: 84vw;
+  }
+  .chapter--origin h1 {
+    font-size: 6.42vw;
+  }
+  .chapter h2 {
+    font-size: 6.6vw;
+  }
+  .chapter__role,
+  .chapter__label {
+    font-size: 11px;
+  }
+  .work {
+    padding-top: 15svh;
+  }
+  [data-material="fluid"] .work:not(:has(.work__image)) .work__info {
+    font-size: 15px;
+    width: min(52vw, 368px);
+  }
+}
+
+@media (max-height: 580px) and (min-aspect-ratio: 11/10) {
   .interface-header {
     padding-top: 6px;
   }
@@ -730,7 +805,7 @@ button {
   }
 
   .chapter--origin h1 {
-    font-size: min(7vw, 13svh);
+    font-size: min(4.9vw, 9svh);
   }
 
   .chapter h2 {
@@ -760,6 +835,7 @@ button {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    transition-delay: 0s !important;
     transition-duration: 0.01ms !important;
   }
 }

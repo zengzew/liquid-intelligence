@@ -1,6 +1,6 @@
-const fluidVertex = /* glsl */ `
+export const course = /* glsl */ `
   uniform vec2 uResolution;
-  uniform float uTime, uProgress, uBranch, uDistance, uReading;
+  uniform float uTime, uProgress, uBranch, uDistance, uReading, uHeight;
   uniform float uTrail[8];
 
   varying vec3 vPoint;
@@ -21,6 +21,10 @@ const fluidVertex = /* glsl */ `
     float b = .5 * (uTrail[min(7, i+2)] - x);
     float q = mix(x, y, s*s*(3. - 2.*s)) + s*(1.-s)*(a*(1.-s) - b*s);
     return uProgress + clamp(q - uProgress, -.086, .086);
+  }
+
+  float currentPhase(float t, float travel) {
+    return TAU * (t - travel - .052*uTime);
   }
 
   // The last turns unfurl into a single continuous surface. Spend more
@@ -53,7 +57,8 @@ const fluidVertex = /* glsl */ `
     float branch = uBranch * (1. - smoothstep(.707, .80, uProgress));
     float fan = smoothstep(.744, .914, mix(uProgress, course, .34) + .029*(t-.24));
     float travel = 2.9 * mix(uProgress, tail, .32);
-    float wave = TAU * (t - travel - .052*uTime);
+    float wave = currentPhase(t,travel);
+    float opening = 1. - smoothstep(.065,.21,course);
     channel = vec4(angle, t, wave, fan);
     if (fan >= 1.) return seaPoint(t, section, aspect, travel);
 
@@ -63,14 +68,15 @@ const fluidVertex = /* glsl */ `
     float sweep = bell((course - .224)*11.);
     float offset = .158 + .048*portrait - .145*sweep;
     offset += (.147 + .072*sweep + .035*river)*sin(bend) + .036*cos(1.68*bend+.3);
-    offset += .018*sin(1.15*wave+2.) + .011*sin(2.*wave+.5);
+    offset += .016*sin(1.15*wave+2.) + .006*sin(2.*wave+.5);
     offset += .044*sin(8.*t - .36*uTime + 2.) + .24*(uProgress-tail);
     offset += (.058 + .042*portrait) * bell((t-.29)*4.) * (1.-sweep);
 
     float neck = smoothstep(-.065, 1.02, t);
-    float width = (.049 + .149*neck + .109*river)
-                * (.98 - .26*cos(.77*wave-.75) + .074*sin(1.55*wave) + .052*cos(2.18*wave+1.8));
+    float width = (.049 + .149*neck + .107*river)
+                * (.98 - .22*cos(.77*wave-.75) + .056*sin(1.55*wave) + .027*cos(2.18*wave+1.8));
     width *= span * (.90 - .09*portrait + .225*tall) * (1. - .31*split);
+    width *= 1. - .28*opening;
     float fork = split * bell((t-.586)*4.28);
     offset += fork*.09;
     if (branch > 0.) {
@@ -81,28 +87,38 @@ const fluidVertex = /* glsl */ `
 
     // Leave real negative space for the title, including on a tall phone.
     float story = bell((uProgress-.465)*9.) + bell((uProgress-.685)*10.);
-    float guard = bell((t-.387+.149*portrait)*(4.10-.65*portrait)) * (1.-sweep);
-    float spare = .072 + .105*portrait + .072*story - offset + width/span;
-    offset += guard*.54*(spare + sqrt(spare*spare+.006));
+    float guard = bell((t-.387+.149*portrait)*(3.86-.65*portrait)) * (1.-sweep);
+    // The centreline follows the broad bend, never the small oscillations
+    // of the rim. That keeps a fold from turning into a cusp at the eclipse.
+    float allowance = mix(.13,.19,river) * (1.-.44*branch) * (1.-.29*split);
+    float spare = .072 + .096*portrait + .05*story - offset + allowance;
+    offset += guard*.5*(spare + sqrt(spare*spare+.019));
     offset -= .096*portrait*smoothstep(.39,.66,t) - .013*sin(4.8*t+.65*wave);
     offset -= .016 + .074*portrait*bell(t*5.);
-    offset += .084*portrait*story*bell((t-.16)*6.);
-    float readingRoom = .06 + portrait*(.22 + .075*(1.-tall));
-    offset += uReading*readingRoom*bell((t-.46)*4.25);
+    offset += .147*portrait*story*bell((t-.17)*6.);
+    offset += opening*(.086*bell((t-.76)*4.2) + .076*portrait*bell((t-.25)*5.4));
+    // Compress only the outer swing. Fixed clipping on narrow screens
+    // would flatten the arc or take the main current out of the frame.
+    float arc = .289+.05*bell((t-.229)*5.8);
+    float turn = arc+.056*tanh((offset-arc)/.104);
+    offset = mix(offset,turn,opening*portrait*smoothstep(.19,.365,offset));
+    float compact = portrait*(1.-smoothstep(575.,800.,uHeight));
+    float readingRoom = .06 + portrait*(.22 + .075*(1.-tall)) + .15*compact;
+    offset += (uReading*readingRoom+.049*compact*story)*bell((t-.46+.046*compact)*4.25);
     float depth = .13*sin(1.11*bend-.75) + .035*cos(1.56*wave) + .21*(uProgress-tail);
 
     // Closed elliptical sections have both thickness and a twisting rim.
     // The folds travel at different speeds down the two sides of the lens.
     float roll = .704*sin(.997*bend-.51) + .45*cos(.72*wave-.35)
                + .51*branch + .104*sin(1.8*wave+1.3);
-    float radius = 1. + .048*sin(3.*angle + 1.62*wave) + .057*cos(2.*angle-.92*wave+.8)
-                 + .027*sin(5.*angle + 1.88*wave);
+    float radius = 1. + .065*sin(3.*angle + 1.62*wave) + .067*cos(2.*angle-.92*wave+.8)
+                 + .034*sin(5.*angle + 1.88*wave);
     float x = section.x * radius;
     float fold = (.107 + .048*cos(1.42*wave+.24)) * section.y * radius;
     fold += .087*sin(3.75*x+.83*wave) + .031*sin(7.1*x+1.04*wave+.2) + .007*sin(14.*x-1.32*wave);
     fold += .12*(x*x-.4)*sin(.72*wave+2.);
     vec2 crossSection = width * mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * vec2(x,fold);
-    float tilt = (-.28*cos(bend) + .166*sin(1.68*bend+.3)) * (1.-.44*split);
+    float tilt = (-.204*cos(bend) + .098*sin(1.68*bend+.3)) * (1.-.44*split);
     vec3 point = vec3(span*offset + crossSection.x, .5-t-dot(crossSection, vec2(tilt,.09)),
                       depth + crossSection.y - .68*branch);
 
@@ -113,6 +129,10 @@ const fluidVertex = /* glsl */ `
     return point;
   }
 
+`;
+
+const fluidVertex = /* glsl */ `
+  ${course}
   void main() {
     vec2 coord = vec2(uv.x, uv.y * 1.74 - .31);
     vec4 unused;

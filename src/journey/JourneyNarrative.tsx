@@ -104,8 +104,7 @@ export default function JourneyNarrative(props: JourneyNarrativeProps) {
         aria-hidden={props.activeChapterId !== "origin"}
       >
         <h1 id="origin-title">
-          <span>Intelligence</span>
-          <span>is alive.</span>
+          <span>Liquid</span> <span>Intelligence</span>
         </h1>
         <p className="chapter__role">Software Engineer · Shanghai</p>
       </section>
