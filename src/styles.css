@@ -113,6 +113,28 @@ button {
   mix-blend-mode: soft-light;
 }
 
+/* The fluid shader supplies the lighting and grain. Keep only a soft
+   contrast falloff at the corners for the persistent controls. */
+[data-material="fluid"] .canvas-shell::before {
+  background:
+    radial-gradient(ellipse 16% 17% at 95% 6%, var(--veil), transparent 80%),
+    radial-gradient(ellipse 20% 18% at 5% 6%, var(--veil), transparent 82%);
+}
+
+[data-material="fluid"] .canvas-shell::after {
+  content: none;
+}
+
+@media (pointer: fine) {
+  [data-material="fluid"] .canvas-shell {
+    cursor: grab;
+    user-select: none;
+  }
+  [data-material="fluid"] .canvas-shell:active {
+    cursor: grabbing;
+  }
+}
+
 .canvas-shell canvas {
   display: block;
   width: 100%;
@@ -355,7 +377,7 @@ button {
 
 .chapter--ocean {
   --chapter-presence: var(--chapter-ocean-presence);
-  top: 28svh;
+  top: 22svh;
 }
 
 .chapter__links {
@@ -478,7 +500,7 @@ button {
 
 .material-debug-panel button {
   min-height: 28px;
-  padding: 0 8px;
+  padding: 0 3px;
   border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
   border-radius: 8px;
   color: var(--muted);
@@ -655,6 +677,25 @@ button {
 
   .work__info .work__tools {
     margin-top: 9px;
+    white-space: normal;
+    font-size: clamp(11px, 3vw, 12px);
+    letter-spacing: 0.03em;
+  }
+
+  [data-material="fluid"] .work:not(:has(.work__image)) .work__info {
+    position: relative;
+    bottom: auto;
+    margin-top: clamp(10px, 6svh - 24px, 18px);
+    font-size: clamp(13px, 2.3svh, 14px);
+    width: min(65vw, 310px);
+    align-items: start;
+    text-shadow: none;
+    text-wrap: pretty;
+  }
+
+  [data-material="fluid"] .work__info::before {
+    inset: -50% -32% -38% -52%;
+    opacity: 0.66;
   }
 
   .chapter--ocean {

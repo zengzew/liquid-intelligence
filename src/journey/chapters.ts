@@ -104,6 +104,11 @@ export function getJourneyChapterTextPresence(
   progress: number,
   chapter: JourneyChapter,
 ) {
+  // Keep the horizon clear while the last fold opens out across the screen.
+  if (chapter.id === "ocean") {
+    return smoothstep((progress - 0.875) / (chapter.focus - 0.875));
+  }
+
   const previous = JOURNEY_CHAPTERS[chapter.index - 1];
   const next = JOURNEY_CHAPTERS[chapter.index + 1];
 

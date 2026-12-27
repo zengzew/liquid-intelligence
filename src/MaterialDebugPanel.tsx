@@ -6,6 +6,7 @@ import {
 } from "./water/materialVariants";
 
 const MATERIAL_LABELS: Record<WaterMaterialVariant, string> = {
+  fluid: "Fluid",
   current: "Current",
   "three-water": "Three Water",
   physical: "Physical",

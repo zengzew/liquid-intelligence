@@ -1,0 +1,129 @@
+const fluidVertex = /* glsl */ `
+  uniform vec2 uResolution;
+  uniform float uTime, uProgress, uBranch, uDistance, uReading;
+  uniform float uTrail[8];
+
+  varying vec3 vPoint;
+  varying vec3 vNormal;
+  varying vec4 vChannel;
+
+  const float TAU = 6.283185307;
+  float bell(float x) { return exp(-x * x); }
+
+  // Hermite interpolation keeps the normal continuous at the eight
+  // scroll samples. Limit stretch during a fast fling or a keyboard jump.
+  float follow(float t) {
+    float f = clamp(t * 7., 0., 6.999);
+    int i = int(f);
+    float s = fract(f);
+    float x = uTrail[i], y = uTrail[i+1];
+    float a = .5 * (y - uTrail[max(0, i-1)]);
+    float b = .5 * (uTrail[min(7, i+2)] - x);
+    float q = mix(x, y, s*s*(3. - 2.*s)) + s*(1.-s)*(a*(1.-s) - b*s);
+    return uProgress + clamp(q - uProgress, -.086, .086);
+  }
+
+  // The last turns unfurl into a single continuous surface. Spend more
+  // rows near the eye, where the perspective camera resolves each swell.
+  vec3 seaPoint(float t, vec2 section, float aspect, float travel) {
+    float r = (t + .31) / 1.74;
+    float x = (aspect * .83 + .31) * section.x;
+    float phase = TAU * (r * 2.46 - .068*uTime - travel*1.85);
+    float crest = .038*sin(phase + 1.6*x) + .023*sin(1.45*phase - 2.5*x + .8)
+                + .019*cos(.47*phase + 3.5*x + .2);
+    crest += .008*sin(3.4*phase + sin(4.*x + phase) + 4.6*x)
+           + .005*sin(5.4*phase - 8.*x);
+    float depth = .19 / (.014 + .63*r);
+    float height = -.19 + depth*(crest*(.08 + .66*r) + .004*section.y);
+    return vec3(x * depth, height, uDistance * (1. - depth));
+  }
+
+  vec3 shape(vec2 param, out vec4 channel) {
+    float angle = TAU * param.x;
+    vec2 section = vec2(cos(angle), sin(angle));
+    float t = param.y;
+    float aspect = uResolution.x / uResolution.y;
+    float portrait = 1. - smoothstep(.84, 1.40, aspect);
+    float span = min(1.65, aspect);
+    float tall = 1. - smoothstep(.48, .87, aspect);
+    float tail = follow(t);
+    float course = mix(uProgress, tail, .48);
+    float river = smoothstep(.06, .58, course);
+    float split = smoothstep(.47, .679, course) * (1. - smoothstep(.704, .808, course));
+    float branch = uBranch * (1. - smoothstep(.707, .80, uProgress));
+    float fan = smoothstep(.744, .914, mix(uProgress, course, .34) + .029*(t-.24));
+    float travel = 2.9 * mix(uProgress, tail, .32);
+    float wave = TAU * (t - travel - .052*uTime);
+    channel = vec4(angle, t, wave, fan);
+    if (fan >= 1.) return seaPoint(t, section, aspect, travel);
+
+    // Both the bend and the bright folds propagate towards increasing t.
+    // The middle of the stream fills the silent second chapter.
+    float bend = 5.66*t - 13.4*course + .72 + .09*sin(.37*uTime + 4.*t);
+    float sweep = bell((course - .224)*11.);
+    float offset = .158 + .048*portrait - .145*sweep;
+    offset += (.147 + .072*sweep + .035*river)*sin(bend) + .036*cos(1.68*bend+.3);
+    offset += .018*sin(1.15*wave+2.) + .011*sin(2.*wave+.5);
+    offset += .044*sin(8.*t - .36*uTime + 2.) + .24*(uProgress-tail);
+    offset += (.058 + .042*portrait) * bell((t-.29)*4.) * (1.-sweep);
+
+    float neck = smoothstep(-.065, 1.02, t);
+    float width = (.049 + .149*neck + .109*river)
+                * (.98 - .26*cos(.77*wave-.75) + .074*sin(1.55*wave) + .052*cos(2.18*wave+1.8));
+    width *= span * (.90 - .09*portrait + .225*tall) * (1. - .31*split);
+    float fork = split * bell((t-.586)*4.28);
+    offset += fork*.09;
+    if (branch > 0.) {
+      float echo = .058 + .04*sin(1.3*bend);
+      offset -= branch*(fork*(.454 + .066*portrait) + echo*(.39 + .45*sin(.69*wave + 1.7)));
+      width *= mix(1., .284 + .235*split + .096*sin(.93*wave + 1.), branch);
+    }
+
+    // Leave real negative space for the title, including on a tall phone.
+    float story = bell((uProgress-.465)*9.) + bell((uProgress-.685)*10.);
+    float guard = bell((t-.387+.149*portrait)*(4.10-.65*portrait)) * (1.-sweep);
+    float spare = .072 + .105*portrait + .072*story - offset + width/span;
+    offset += guard*.54*(spare + sqrt(spare*spare+.006));
+    offset -= .096*portrait*smoothstep(.39,.66,t) - .013*sin(4.8*t+.65*wave);
+    offset -= .016 + .074*portrait*bell(t*5.);
+    offset += .084*portrait*story*bell((t-.16)*6.);
+    float readingRoom = .06 + portrait*(.22 + .075*(1.-tall));
+    offset += uReading*readingRoom*bell((t-.46)*4.25);
+    float depth = .13*sin(1.11*bend-.75) + .035*cos(1.56*wave) + .21*(uProgress-tail);
+
+    // Closed elliptical sections have both thickness and a twisting rim.
+    // The folds travel at different speeds down the two sides of the lens.
+    float roll = .704*sin(.997*bend-.51) + .45*cos(.72*wave-.35)
+               + .51*branch + .104*sin(1.8*wave+1.3);
+    float radius = 1. + .048*sin(3.*angle + 1.62*wave) + .057*cos(2.*angle-.92*wave+.8)
+                 + .027*sin(5.*angle + 1.88*wave);
+    float x = section.x * radius;
+    float fold = (.107 + .048*cos(1.42*wave+.24)) * section.y * radius;
+    fold += .087*sin(3.75*x+.83*wave) + .031*sin(7.1*x+1.04*wave+.2) + .007*sin(14.*x-1.32*wave);
+    fold += .12*(x*x-.4)*sin(.72*wave+2.);
+    vec2 crossSection = width * mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * vec2(x,fold);
+    float tilt = (-.28*cos(bend) + .166*sin(1.68*bend+.3)) * (1.-.44*split);
+    vec3 point = vec3(span*offset + crossSection.x, .5-t-dot(crossSection, vec2(tilt,.09)),
+                      depth + crossSection.y - .68*branch);
+
+    // Lay the headwater out in space, then let it fall away into the sea.
+    float incline = radians(64. - 35.*smoothstep(.06, .81, course));
+    point.yz = mat2(cos(incline), -sin(incline), sin(incline), cos(incline)) * point.yz;
+    if (fan > 0.) point = mix(point, seaPoint(t, section, aspect, travel), fan);
+    return point;
+  }
+
+  void main() {
+    vec2 coord = vec2(uv.x, uv.y * 1.74 - .31);
+    vec4 unused;
+    vec3 center = shape(coord, vChannel);
+    vec2 stepUV = vec2(.00065, 0.);
+    vec3 tangent = shape(coord + stepUV, unused) - shape(coord - stepUV, unused);
+    vec3 along = shape(coord + stepUV.yx, unused) - shape(coord - stepUV.yx, unused);
+    vNormal = normalize(normalMatrix * cross(tangent, along));
+    vPoint = mat3(viewMatrix) * center;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(center, 1.);
+  }
+`;
+
+export default fluidVertex;

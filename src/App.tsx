@@ -10,11 +10,15 @@ import {
 } from "./journey/chapters";
 import MaterialDebugPanel from "./MaterialDebugPanel";
 import {
+  DEFAULT_WATER_MATERIAL,
   isWaterMaterialVariant,
   type WaterMaterialVariant,
 } from "./water/materialVariants";
 
 export type ExperienceTheme = "night" | "morning";
+
+// Match the travel of a bend to the mouse while preserving native touch scroll.
+const DRAG_SCROLL_RATIO = 1.6;
 
 function getInitialTheme(): ExperienceTheme {
   if (typeof window === "undefined") {
@@ -40,11 +44,11 @@ function getInitialTheme(): ExperienceTheme {
 
 function getInitialMaterial(): WaterMaterialVariant {
   if (typeof window === "undefined") {
-    return "physical";
+    return DEFAULT_WATER_MATERIAL;
   }
 
   const material = new URLSearchParams(window.location.search).get("material");
-  return isWaterMaterialVariant(material) ? material : "physical";
+  return isWaterMaterialVariant(material) ? material : DEFAULT_WATER_MATERIAL;
 }
 
 function getInitialProgress() {
@@ -79,6 +83,7 @@ function getInitialDebugState() {
 export default function App() {
   const [initialProgress] = useState(getInitialProgress);
   const runwayRef = useRef<HTMLDivElement>(null);
+  const grabOffset = useRef(0);
   const progressRef = useRef<JourneyProgress>({
     target: initialProgress ?? 0,
     current: initialProgress ?? 0,
@@ -134,7 +139,7 @@ export default function App() {
 
     const url = new URL(window.location.href);
 
-    if (explicitMaterialRef.current || material !== "physical") {
+    if (explicitMaterialRef.current || material !== DEFAULT_WATER_MATERIAL) {
       url.searchParams.set("material", material);
     } else {
       url.searchParams.delete("material");
@@ -307,10 +312,37 @@ export default function App() {
       data-capture={captureMode}
       data-water-debug={debugWater}
     >
-      <div className="canvas-shell" aria-hidden="true">
+      <div
+        className="canvas-shell"
+        aria-hidden="true"
+        onPointerDown={(event) => {
+          if (
+            material !== "fluid" ||
+            event.pointerType !== "mouse" ||
+            event.button !== 0 ||
+            progressOverrideRef.current !== null
+          )
+            return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          grabOffset.current =
+            window.scrollY - DRAG_SCROLL_RATIO * event.clientY;
+        }}
+        onPointerMove={(event) => {
+          if (
+            event.pointerType === "mouse" &&
+            event.currentTarget.hasPointerCapture(event.pointerId)
+          ) {
+            window.scrollTo(
+              0,
+              grabOffset.current + DRAG_SCROLL_RATIO * event.clientY,
+            );
+          }
+        }}
+      >
         <LiquidExperience
           material={material}
           showJourneyWorlds={!debugWater}
+          reading={expanded}
           theme={theme}
           progressRef={progressRef}
         />
