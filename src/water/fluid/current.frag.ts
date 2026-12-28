@@ -1,12 +1,10 @@
 import { atmosphere } from "./atmosphere";
-import { threadPath } from "./filaments";
+import { surfLight } from "./coast";
 
 const fluidFragment = /* glsl */ `
   ${atmosphere}
-  ${threadPath}
+  ${surfLight}
   uniform float uDistance, uBranch;
-  uniform vec3 uLanding;
-  uniform sampler2D uReflection;
   varying vec3 vPoint;
   varying vec3 vNormal;
   varying vec4 vChannel;
@@ -54,9 +52,9 @@ const fluidFragment = /* glsl */ `
     float smoke = .34*ink+.34*wash.g+.32*filament.r;
     cover = smoothstep(.29,.71,thickness*(.68+.18*thickness)+smoke-.34);
 
-    // One copper thread carries the traveller's colour down the current.
-    float thread = u-threadCenter(wave);
-    float width = max(.003,fwidth(thread)*.63);
+    // A copper caustic catches the light of the break in the clouds.
+    float thread = u+.204+.211*sin(.86*wave-.43)+.085*cos(1.47*wave+.2);
+    float width = clamp(fwidth(thread)*.63,.003,.058);
     float pulse = (.34+.66*gaussian(1.9*sin(wave*.69+2.)))*(1.-.66*uBranch);
     vec3 copper = vec3(1.,.34,.094);
     result += copper*(.97*gaussian(thread/width)+.33*gaussian(thread*46.)+.12*gaussian(thread*9.))*pulse;
@@ -103,18 +101,9 @@ const fluidFragment = /* glsl */ `
     float mist = exp(-depth*24.);
     vec3 coast = texture2D(uSky,uv + min(depth,.06)*vec2(.67*wind.x,.91+.56*broken.y)).rgb;
     sea = mix(sea,coast,mist);
-    if (uProgress > .874) {
-      vec2 delta = (uv - uLanding.xy)*vec2(aspect,-1.)/uLanding.z;
-      float show = smoothstep(.874,.93,uProgress);
-      float occlusion = gaussian(delta.x*4.4)*gaussian(delta.y*26.);
-      float strength = smoothstep(.0,1.2,delta.y);
-      vec2 ripple = (wind+.34*broken.rg+.28*crest.rb+.25*capillary)*(.09+strength);
-      vec2 p = vec2(.5+delta.x*.985, delta.y*.89)+ripple;
-      vec4 image = texture2D(uReflection,p);
-      float mask = smoothstep(-.01,.03,delta.y)*(1.-smoothstep(.38,1.15,delta.y));
-      mask *= 1.-smoothstep(.43,.5,abs(p.x-.5));
-      sea = mix(sea,image.rgb*.83,.8*image.a*mask*show);
-      sea *= 1.-.72*occlusion*show;
+    if (uProgress > .861) {
+      float arrival = smoothstep(.861,.922,uProgress);
+      sea = mix(sea,strandline(sea,uv,depth),arrival);
     }
     return sea;
   }

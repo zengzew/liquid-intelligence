@@ -6,7 +6,6 @@ import {
   PerspectiveCamera,
   ShaderMaterial,
   Vector2,
-  Vector3,
   WebGLRenderTarget,
   type InstancedMesh,
   type Mesh,
@@ -16,14 +15,9 @@ import type { ExperienceTheme } from "../App";
 import type { JourneyProgress } from "../experience/LiquidExperience";
 import { skyFragment, skyVertex, skyDisplay } from "./fluid/atmosphere";
 import { createWeatherMap } from "./fluid/weather";
-import { makeTraveller } from "./fluid/traveller";
+import { useLandscape } from "./fluid/landscape";
 import { filamentVertex, filamentFragment } from "./fluid/filaments";
-import {
-  rockVertex,
-  rockFragment,
-  travellerVertex,
-  travellerFragment,
-} from "./fluid/headland";
+import { rockVertex, rockFragment } from "./fluid/headland";
 import fluidVertex from "./fluid/current.vert";
 import fluidFragment from "./fluid/current.frag";
 
@@ -46,26 +40,22 @@ export default function FallingCurrent({
   const filaments = useRef<InstancedMesh>(null);
   const narrowFrame = useThree(({ size }) => size.width <= 700);
   const headland = useRef<Mesh>(null);
-  const actor = useRef<Mesh>(null);
-  const traveller = useMemo(makeTraveller, []);
   const sky = useMemo(
     () => new WebGLRenderTarget(1, 1, { depthBuffer: false }),
     [],
   );
-  const reflection = useMemo(() => new WebGLRenderTarget(144, 180), []);
   const motion = useMemo(
     () => window.matchMedia("(prefers-reduced-motion: reduce)"),
     [],
   );
+  const landscape = useLandscape(motion);
   const uniforms = useMemo(
     () => ({
       uResolution: { value: new Vector2() },
       uHeight: { value: 0 },
       uWeather: { value: createWeatherMap() },
       uSky: { value: sky.texture },
-      uReflection: { value: reflection.texture },
-      uMirror: { value: false },
-      uLanding: { value: new Vector3() },
+      ...landscape,
       uEye: { value: new Vector2() },
       uTime: { value: 0 },
       uDay: { value: 0 },
@@ -75,7 +65,7 @@ export default function FallingCurrent({
       uBranch: { value: 0 },
       uDistance: { value: distance },
     }),
-    [sky, reflection],
+    [sky, landscape],
   );
   // Supply shared uniforms at construction. R3F merges a uniforms prop
   // into separate material-local entries, which would freeze scalar values.
@@ -93,11 +83,6 @@ export default function FallingCurrent({
         uniforms,
         vertexShader: rockVertex,
         fragmentShader: rockFragment,
-      },
-      figure: {
-        uniforms,
-        vertexShader: travellerVertex,
-        fragmentShader: travellerFragment,
       },
       threads: {
         uniforms,
@@ -135,15 +120,13 @@ export default function FallingCurrent({
     return () => {
       uniforms.uWeather.value.dispose();
       sky.dispose();
-      reflection.dispose();
-      traveller.dispose();
       materials.clouds.material.dispose();
       materials.clouds.dispose();
       delete data.flowDirection;
       delete data.cameraDirection;
       delete data.cameraPitch;
     };
-  }, [uniforms, sky, reflection, traveller, materials]);
+  }, [uniforms, sky, materials]);
 
   useFrame(({ camera, gl, pointer, size }, delta) => {
     if (!(camera instanceof PerspectiveCamera)) return;
@@ -176,8 +159,6 @@ export default function FallingCurrent({
     if (tributary.current) tributary.current.visible = progress < 0.8;
     if (filaments.current) filaments.current.visible = progress < 0.77;
     if (headland.current) headland.current.visible = progress < 0.179;
-    if (actor.current)
-      actor.current.visible = progress < 0.179 || progress > 0.874;
 
     const lift = MathUtils.smoothstep(progress, 0, 0.93);
     const pitch =
@@ -203,24 +184,6 @@ export default function FallingCurrent({
     const previous = gl.getRenderTarget();
     gl.setRenderTarget(sky);
     materials.clouds.render(gl);
-    // Render the moving coat from below once. The sea samples the silhouette
-    // in the same wind field that disturbs its reflection of the sky.
-    if (actor.current && progress > 0.874) {
-      const arrival = MathUtils.smoothstep(progress, 0.874, 0.956);
-      const narrow = 1 - MathUtils.smoothstep(x / y, 0.5, 1.24);
-      uniforms.uLanding.value.set(
-        0.548 - 0.078 * narrow,
-        0.514 - 0.094 * arrival,
-        (0.045 + 0.052 * arrival) * (1 - 0.15 * narrow),
-      );
-      const alpha = gl.getClearAlpha();
-      gl.setRenderTarget(reflection);
-      gl.setClearAlpha(0);
-      uniforms.uMirror.value = true;
-      gl.render(actor.current, camera);
-      uniforms.uMirror.value = false;
-      gl.setClearAlpha(alpha);
-    }
     gl.setRenderTarget(previous);
 
     if (first.current) {
@@ -279,7 +242,7 @@ export default function FallingCurrent({
       </mesh>
       <instancedMesh
         ref={filaments}
-        args={[undefined, undefined, 33]}
+        args={[undefined, undefined, 32]}
         frustumCulled={false}
         renderOrder={2}
       >
@@ -299,20 +262,6 @@ export default function FallingCurrent({
         />
         <shaderMaterial
           args={[materials.rock]}
-          side={DoubleSide}
-          toneMapped={false}
-        />
-      </mesh>
-      <mesh
-        ref={actor}
-        geometry={traveller}
-        frustumCulled={false}
-        renderOrder={2}
-      >
-        <shaderMaterial
-          args={[materials.figure]}
-          transparent
-          forceSinglePass
           side={DoubleSide}
           toneMapped={false}
         />

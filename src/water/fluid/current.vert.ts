@@ -1,3 +1,5 @@
+import { coastline } from "./coast";
+
 export const course = /* glsl */ `
   uniform vec2 uResolution;
   uniform float uTime, uProgress, uBranch, uDistance, uReading, uHeight;
@@ -8,6 +10,7 @@ export const course = /* glsl */ `
   varying vec4 vChannel;
 
   const float TAU = 6.283185307;
+  ${coastline}
   float bell(float x) { return exp(-x * x); }
 
   // Hermite interpolation keeps the normal continuous at the eight
@@ -38,7 +41,9 @@ export const course = /* glsl */ `
     crest += .008*sin(3.4*phase + sin(4.*x + phase) + 4.6*x)
            + .005*sin(5.4*phase - 8.*x);
     float depth = .19 / (.014 + .63*r);
-    float height = -.19 + depth*(crest*(.08 + .66*r) + .004*section.y);
+    float shelf = sandbar(.5+x/aspect,.63*r);
+    float shallows = smoothstep(.854,.92,uProgress)*(1.-smoothstep(-.054,.107,shelf));
+    float height = -.19 + depth*(crest*(.08 + .66*r) + .004*section.y)*(1.-shallows);
     return vec3(x * depth, height, uDistance * (1. - depth));
   }
 
@@ -89,7 +94,7 @@ export const course = /* glsl */ `
     float story = bell((uProgress-.465)*9.) + bell((uProgress-.685)*10.);
     float guard = bell((t-.387+.149*portrait)*(3.86-.65*portrait)) * (1.-sweep);
     // The centreline follows the broad bend, never the small oscillations
-    // of the rim. That keeps a fold from turning into a cusp at the eclipse.
+    // of the rim. That keeps a fold from turning into a cusp near the moon.
     float allowance = mix(.13,.19,river) * (1.-.44*branch) * (1.-.29*split);
     float spare = .072 + .096*portrait + .05*story - offset + allowance;
     offset += guard*.5*(spare + sqrt(spare*spare+.019));

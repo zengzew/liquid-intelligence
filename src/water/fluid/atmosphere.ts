@@ -1,3 +1,5 @@
+import { horizonLight } from "./horizon";
+
 // Light in display space. Refraction and the horizon sample the same sky.
 export const atmosphere = /* glsl */ `
   uniform vec2 uResolution, uEye;
@@ -78,60 +80,7 @@ export const skyFragment = /* glsl */ `
     return vec3(high,low-.5,drift-.5);
   }
 
-  // The same light is occluded on the long bend, reappears in the split
-  // and settles on the horizon. Its position is reflected into the water.
-  vec3 eclipse(vec3 sky, vec2 uv, vec3 cloud) {
-    float p = uProgress, small = portrait();
-    float transit = smoothstep(.24,.435,p);
-    float breakOut = smoothstep(.46,.69,p);
-    float show = smoothstep(.268,.38,p);
-    float cover = smoothstep(.245,.365,p)*(1.-smoothstep(.53,.639,p));
-    // On vertical displays the text is above the disc. The open story
-    // needs more room on a small phone, without moving its button.
-    float aspect = uResolution.x/uResolution.y;
-    float stacked = 1.-smoothstep(.99,1.1,aspect);
-    float compact = 1.-smoothstep(555.,863.,uHeight);
-    float room = .114 + .033*uReading + compact*(.064+.073*uReading);
-    float height = mix(.335,.626-room*stacked,transit);
-    float x = mix(.328,mix(.607,.468,stacked),transit);
-    vec2 centre = mix(vec2(x,height),vec2(.67-.051*small,.4-.106*small),breakOut);
-    centre = mix(centre,vec2(.659,.509),ocean())-.077*uEye;
-    vec2 d = (uv-centre)*vec2(uResolution.x/uResolution.y,1.);
-    float radius = mix(.096,min(.21,aspect*.144)+stacked*(.095-.081*aspect),transit);
-    radius = mix(radius,.032-.011*small,breakOut) - (.014-.008*small)*ocean();
-    float r = length(d)-radius;
-    float lit = .57+.42*dot(normalize(d+1.e-6),vec2(-.64,.77));
-    float halo = exp(-abs(r)*24.)*lit;
-    float edge = exp(-abs(r)*345.)*lit;
-    float v = .78*cloud.x+.22*cloud.y;
-    float visibility = show*(1.-.89*smoothstep(.018,.334,v - .37*d.y));
-    vec3 disc = mix(vec3(.959,.974,.959),vec3(1.29,1.23,.988),breakOut);
-    vec3 ash = mix(vec3(.038,.062,.079), vec3(.139,.195,.222),uDay);
-    ash += .085*cloud.x + .106*cloud.y;
-    float core = 1.-smoothstep(-.001,.001,r);
-    vec3 light = mix(disc,ash,cover);
-    sky = mix(sky,light,visibility*core*(.9+.1*lit));
-    sky += visibility*disc*(.27*halo + .94*edge*cover + .04*exp(-abs(r)*8.));
-    return sky;
-  }
-
-
-  // Jagged, receding edges of the same coast seen again at sea level.
-  float shore(vec2 uv, float layer) {
-    float x = (uv.x-.43)*mix(1.,.56,portrait()) + .43 + layer*.21 + uEye.x*.05;
-    float base = mix(.132-.69*uProgress,.478,ocean());
-    float bank = .65*pow(abs(x-.54-.21*layer), 1.82) + .013;
-    float rock = 0.;
-    vec2 a = vec2(x,.32+layer*.35);
-    rock += texture2D(uWeather,a*vec2(.45,.7)).r;
-    rock += .31*texture2D(uWeather,a*vec2(2.4,.6)).b;
-    rock += .096*texture2D(uWeather,a*vec2(8.,.4)).r;
-    float height = (.115+bank)*(rock-.55) + .57*bank;
-    height *= mix(1.,.49,ocean())*(1.14-.6*layer)*(1.-.15*portrait());
-    height += .017*sin((uv.x-.39)*11.) + .039*portrait();
-    float r = uv.y - base - height + .05*layer;
-    return (1.-smoothstep(-.001,.001,r))*exp(min(0.,r*11.));
-  }
+  ${horizonLight}
 
   // Vertical cuts through the fog carry the sense of falling even in
   // distant parts of the frame. Wind draws their lower ends off-axis.
@@ -173,15 +122,14 @@ export const skyFragment = /* glsl */ `
     sky += gap*mix(vec3(.132,.113,.086),vec3(.226,.076,.025),dusk);
     sky += dusk*(.09+sun)*vec3(.231,.074,.006);
 
-    sky = eclipse(sky,uv,clouds);
+    if (uProgress>.23 && uProgress<.62) sky = moonlight(sky,uv,clouds);
+    if (uProgress>.52) sky = settingSun(sky,uv,clouds);
     float fall = rainVeil(uv,clouds.x);
     sky = mix(sky,storm,fall*(.46-.2*uDay)*(1.-smoothstep(.24,.47,uProgress))*smoothstep(.24,.56,uv.x));
-    float distant = (1.-smoothstep(.09,.2,uProgress))+horizon;
-    if(distant>0.) {
-      float hills = shore(uv,0.)*.44 + shore(uv,1.)*.49;
-      hills *= 1.-horizon*gaussian((uv.x-.659)*6.6);
-      sky = mix(sky,storm,hills*distant*(.81+.39*clouds.x));
-    }
+    if (uProgress<.218) sky = volcanicPlain(sky,uv,clouds);
+    if (uProgress>.2 && uProgress<.75) sky = iceField(sky,uv,clouds);
+    if (uProgress>.507 && uProgress<.861) sky = braidedDelta(sky,uv,clouds);
+    if (uProgress>.807) sky = cape(sky,uv,clouds);
 
     float shadow = gaussian((uv.x-.175)*3.15) * gaussian((uv.y-.58-.17*small)*3.7);
     shadow = max(shadow,small*gaussian((uv.y-.81)*4.4));
