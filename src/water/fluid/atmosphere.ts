@@ -1,15 +1,17 @@
 import { horizonLight } from "./horizon";
+import { passage } from "./passage";
 
 // Light in display space. Refraction and the horizon sample the same sky.
 export const atmosphere = /* glsl */ `
   uniform vec2 uResolution, uEye;
   uniform sampler2D uWeather, uSky;
   uniform float uProgress, uDay, uTime;
+  ${passage}
   float gaussian(float a) { return exp(-a * a); }
 
   float portrait() { return 1. - smoothstep(.66, 1.35, uResolution.x / uResolution.y); }
-  float nightfall() { return gaussian((uProgress - .68) * 8.5); }
-  float ocean() { return smoothstep(.74, .93, uProgress); }
+  float nightfall() { return gaussian((uProgress - .68) * (uProgress<.68 ? 8.5 : 6.7)); }
+  float ocean() { return smoothstep(.712, .898, uProgress); }
   vec2 lightPosition() {
     float turn = gaussian((uProgress-.239)*9.6);
     float voice = gaussian((uProgress-.46)*9.);
@@ -122,14 +124,14 @@ export const skyFragment = /* glsl */ `
     sky += gap*mix(vec3(.132,.113,.086),vec3(.226,.076,.025),dusk);
     sky += dusk*(.09+sun)*vec3(.231,.074,.006);
 
-    if (uProgress>.23 && uProgress<.62) sky = moonlight(sky,uv,clouds);
+    if (uProgress>.157 && uProgress<.62) sky = moonlight(sky,uv,clouds);
     if (uProgress>.52) sky = settingSun(sky,uv,clouds);
     float fall = rainVeil(uv,clouds.x);
     sky = mix(sky,storm,fall*(.46-.2*uDay)*(1.-smoothstep(.24,.47,uProgress))*smoothstep(.24,.56,uv.x));
-    if (uProgress<.218) sky = volcanicPlain(sky,uv,clouds);
-    if (uProgress>.2 && uProgress<.75) sky = iceField(sky,uv,clouds);
-    if (uProgress>.507 && uProgress<.861) sky = braidedDelta(sky,uv,clouds);
-    if (uProgress>.807) sky = cape(sky,uv,clouds);
+    if (uProgress>.108 && uProgress<.724) sky = iceField(sky,uv,clouds);
+    if (uProgress<.331) sky = volcanicPlain(sky,uv,clouds);
+    if (uProgress>.47 && uProgress<.891) sky = braidedDelta(sky,uv,clouds);
+    if (uProgress>.742) sky = cape(sky,uv,clouds);
 
     float shadow = gaussian((uv.x-.175)*3.15) * gaussian((uv.y-.58-.17*small)*3.7);
     shadow = max(shadow,small*gaussian((uv.y-.81)*4.4));

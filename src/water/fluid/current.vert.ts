@@ -1,9 +1,11 @@
 import { coastline } from "./coast";
+import { passage } from "./passage";
 
 export const course = /* glsl */ `
   uniform vec2 uResolution;
   uniform float uTime, uProgress, uBranch, uDistance, uReading, uHeight;
   uniform float uTrail[8];
+  uniform bool uSurface;
 
   varying vec3 vPoint;
   varying vec3 vNormal;
@@ -11,6 +13,7 @@ export const course = /* glsl */ `
 
   const float TAU = 6.283185307;
   ${coastline}
+  ${passage}
   float bell(float x) { return exp(-x * x); }
 
   // Hermite interpolation keeps the normal continuous at the eight
@@ -30,8 +33,8 @@ export const course = /* glsl */ `
     return TAU * (t - travel - .052*uTime);
   }
 
-  // The last turns unfurl into a single continuous surface. Spend more
-  // rows near the eye, where the perspective camera resolves each swell.
+  // Keep the swells level with the distant headland as the camera lifts.
+  // Only the near half of the elliptical cross-section meets the light.
   vec3 seaPoint(float t, vec2 section, float aspect, float travel) {
     float r = (t + .31) / 1.74;
     float x = (aspect * .83 + .31) * section.x;
@@ -42,31 +45,30 @@ export const course = /* glsl */ `
            + .005*sin(5.4*phase - 8.*x);
     float depth = .19 / (.014 + .63*r);
     float shelf = sandbar(.5+x/aspect,.63*r);
-    float shallows = smoothstep(.854,.92,uProgress)*(1.-smoothstep(-.054,.107,shelf));
+    float shallows = shoaling()*(1.-smoothstep(-.054,.107,shelf));
     float height = -.19 + depth*(crest*(.08 + .66*r) + .004*section.y)*(1.-shallows);
-    return vec3(x * depth, height, uDistance * (1. - depth));
+    return vec3(x * depth, height, uDistance * (1. - depth)) * mat3(viewMatrix);
   }
 
   vec3 shape(vec2 param, out vec4 channel) {
-    float angle = TAU * param.x;
+    float angle = TAU * param.x * (uSurface ? .5 : 1.);
     vec2 section = vec2(cos(angle), sin(angle));
     float t = param.y;
     float aspect = uResolution.x / uResolution.y;
+    float tail = follow(t);
+    float travel = 2.9 * mix(uProgress, tail, .32);
+    float wave = currentPhase(t,travel);
+    channel = vec4(angle, t, wave, 0.);
+    if (uSurface) return seaPoint(t, section, aspect, travel);
+
     float portrait = 1. - smoothstep(.84, 1.40, aspect);
     float span = min(1.65, aspect);
     float tall = 1. - smoothstep(.48, .87, aspect);
-    float tail = follow(t);
     float course = mix(uProgress, tail, .48);
     float river = smoothstep(.06, .58, course);
-    float split = smoothstep(.47, .679, course) * (1. - smoothstep(.704, .808, course));
-    float branch = uBranch * (1. - smoothstep(.707, .80, uProgress));
-    float fan = smoothstep(.744, .914, mix(uProgress, course, .34) + .029*(t-.24));
-    float travel = 2.9 * mix(uProgress, tail, .32);
-    float wave = currentPhase(t,travel);
+    float split = smoothstep(.47, .679, course) * (1. - smoothstep(.724, .82, course));
+    float branch = uBranch * (1. - smoothstep(.733, .80, uProgress));
     float opening = 1. - smoothstep(.065,.21,course);
-    channel = vec4(angle, t, wave, fan);
-    if (fan >= 1.) return seaPoint(t, section, aspect, travel);
-
     // Both the bend and the bright folds propagate towards increasing t.
     // The middle of the stream fills the silent second chapter.
     float bend = 5.66*t - 13.4*course + .72 + .09*sin(.37*uTime + 4.*t);
@@ -130,7 +132,26 @@ export const course = /* glsl */ `
     // Lay the headwater out in space, then let it fall away into the sea.
     float incline = radians(64. - 35.*smoothstep(.06, .81, course));
     point.yz = mat2(cos(incline), -sin(incline), sin(incline), cos(incline)) * point.yz;
-    if (fan > 0.) point = mix(point, seaPoint(t, section, aspect, travel), fan);
+    if (uProgress > .70) {
+      // First pin the foot of the stream to the reflected sun. Unroll
+      // the upper bend later, so the horizon can open through the arc.
+      float bank = 1.-t-seaLevel();
+      float join = smoothstep(.713,.826,uProgress);
+      float pull = smoothstep(.758,.903,uProgress);
+      float fan = 1.-smoothstep(-.165,.152,bank);
+      float arc = .174*sin(7.5*bank)-.046*sin(12.*bank);
+      float axis = sunAxis(aspect)-.5 + arc*(1.-.87*pull)*smoothstep(-.132,.062,bank);
+      axis += pull*(.37+.72*pull)*smoothstep(-.048,.672,bank);
+      axis += .019*sin(6.3*t-.39*uTime)*smoothstep(-.05,.25,bank);
+      float hold = portrait*(1.-smoothstep(.757,.805,uProgress));
+      axis = mix(axis,.45,hold*bell(4.9*(t-.202)));
+      float flare = (.627-.37*pull)+.95*fan;
+      vec3 landing = vec3(aspect*axis+width*x*flare,
+                          .5-t,depth*.34+width*fold);
+      landing.xy *= 1.-landing.z/uDistance;
+      point = mix(point,landing*mat3(viewMatrix),join);
+      channel.w = smoothstep(.715,.805,uProgress)*(1.-smoothstep(.0,.267,bank));
+    }
     return point;
   }
 
@@ -148,6 +169,9 @@ const fluidVertex = /* glsl */ `
     vNormal = normalize(normalMatrix * cross(tangent, along));
     vPoint = mat3(viewMatrix) * center;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(center, 1.);
+    // An off-axis projection raises the horizon without tipping the sea
+    // towards the lens or changing the apparent size of the swells.
+    if (uSurface) gl_Position.y += (2.*seaLevel()-1.)*gl_Position.w;
   }
 `;
 

@@ -4,8 +4,10 @@ export const coastline = /* glsl */ `
   float sandbar(float x, float depth) {
     float bank = .094 + .47*pow(max(.0,x),.82);
     bank += .017*cos(x*11. + .39)+.013*sin(18.*x+.048);
-    float bend = .044*smoothstep(.91,1.,uProgress);
-    return bank-depth+bend;
+    // Enter the tidal flats from the left, following the same line for
+    // wave attenuation in the mesh and wet sand in the fragment shader.
+    bank += .115*(1.-smoothstep(.735,.932,uProgress));
+    return bank-depth+.044*smoothstep(.91,1.,uProgress);
   }
 `;
 

@@ -36,6 +36,8 @@ export default function FallingCurrent({
   progressRef,
   reading,
 }: CurrentProps) {
+  const stream = useRef<Mesh>(null);
+  const surface = useRef<Mesh>(null);
   const tributary = useRef<Mesh>(null);
   const filaments = useRef<InstancedMesh>(null);
   const narrowFrame = useThree(({ size }) => size.width <= 700);
@@ -63,6 +65,7 @@ export default function FallingCurrent({
       uProgress: { value: 0 },
       uTrail: { value: new Float32Array(8) },
       uBranch: { value: 0 },
+      uSurface: { value: false },
       uDistance: { value: distance },
     }),
     [sky, landscape],
@@ -91,6 +94,11 @@ export default function FallingCurrent({
       },
       stream: {
         uniforms,
+        vertexShader: fluidVertex,
+        fragmentShader: fluidFragment,
+      },
+      surface: {
+        uniforms: { ...uniforms, uSurface: { value: true } },
         vertexShader: fluidVertex,
         fragmentShader: fluidFragment,
       },
@@ -156,6 +164,8 @@ export default function FallingCurrent({
         ? progress
         : MathUtils.damp(trail[i], trail[i - 1], 24, dt);
     }
+    if (stream.current) stream.current.visible = progress < 0.91;
+    if (surface.current) surface.current.visible = progress > 0.7;
     if (tributary.current) tributary.current.visible = progress < 0.8;
     if (filaments.current) filaments.current.visible = progress < 0.77;
     if (headland.current) headland.current.visible = progress < 0.179;
@@ -220,7 +230,18 @@ export default function FallingCurrent({
           toneMapped={false}
         />
       </mesh>
-      <mesh frustumCulled={false} renderOrder={1}>
+      <mesh ref={surface} frustumCulled={false} renderOrder={-1}>
+        <planeGeometry
+          args={[1, 1, narrowFrame ? 46 : 72, narrowFrame ? 204 : 270]}
+        />
+        <shaderMaterial
+          args={[materials.surface]}
+          transparent
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+      <mesh ref={stream} frustumCulled={false} renderOrder={1}>
         <planeGeometry
           args={[1, 1, narrowFrame ? 92 : 144, narrowFrame ? 272 : 360]}
         />
@@ -237,6 +258,7 @@ export default function FallingCurrent({
         <shaderMaterial
           args={[materials.tributary]}
           transparent
+          depthWrite={false}
           toneMapped={false}
         />
       </mesh>

@@ -7,12 +7,14 @@ export const horizonLight = /* glsl */ `
   vec3 volcanicPlain(vec3 sky, vec2 uv, vec3 clouds) {
     float aspect = uResolution.x/uResolution.y;
     float small = portrait();
-    float pass = smoothstep(.016,.213,uProgress);
+    // Let the nearer shelf slip past the eye first. The last low ridge
+    // stays in front of the approaching snow line through the bend.
+    float pass = smoothstep(.016,.366,uProgress);
     float size = .528+.11*small+.105*pass;
     float span = min(.939,aspect/(2.6*size));
     float origin = .49-.5*span-.045*small-.072*pass;
     vec2 st = vec2(max(.011,origin)+uv.x*span,
-                   (uv.y+.044+.576*pass)/size) + uEye*vec2(.093,.113);
+                   (uv.y+.044+(.524+.095*small)*pass)/size) + uEye*vec2(.093,.113);
     if(st.y>1.03) return sky;
     vec3 land = texture2D(uHighlands,st).rgb;
     // The pale overcast at the top of the plate gives way to the moving sky.
@@ -26,7 +28,7 @@ export const horizonLight = /* glsl */ `
     rock += vec3(.077,.057,.014)*max(0.,land.g-land.b);
     float veil = mist*(.34+.22*clouds.y+.32*pass)+.09*shafts;
     rock = mix(rock,sky,clamp(veil,0.,1.));
-    return mix(sky,rock,edge*uHighlandsMix*(1.-smoothstep(.158,.212,uProgress)));
+    return mix(sky,rock,edge*uHighlandsMix*(1.-smoothstep(.251,.331,uProgress)));
   }
 
   // Sample a spherical lunar surface with a fixed terminator. Wind occludes
@@ -34,20 +36,21 @@ export const horizonLight = /* glsl */ `
   vec3 moonlight(vec3 sky, vec2 uv, vec3 clouds) {
     float p = uProgress, aspect = uResolution.x/uResolution.y;
     float stacked = 1.-smoothstep(1.094,1.106,aspect);
-    float approach = smoothstep(.223,.432,p);
-    float descent = smoothstep(.473,.634,p);
+    float approach = smoothstep(.147,.439,p);
+    float descent = smoothstep(.47,.642,p);
     float compact = 1.-smoothstep(555.,849.,uHeight);
     // Frame the upper limb below the text on both phones and square tablets.
     float radius = min(mix(.269,.226,stacked),aspect*mix(.166,.335,stacked))*(.91+.09*approach);
     float ceiling = .675-.081*uReading-compact*(.065+.034*uReading);
     vec2 centre = vec2(mix(.591,.395,stacked),mix(.618,min(.516,ceiling-radius),stacked));
-    centre += vec2(-.134,-.32)*(1.-approach)+vec2(.092,-.52)*descent-.039*uEye;
+    centre += vec2(-.262+.096*stacked,-.32)*(1.-approach)-.039*uEye;
+    centre = mix(centre,vec2(sunAxis(aspect),.402-.106*portrait()),descent);
     vec2 d = (uv-centre)*vec2(aspect,1.)/radius;
     float r = length(d);
     float edge = 1.-smoothstep(.996,1.004,r);
     float light = .46+.54*smoothstep(-.4,.87,d.y+.48*d.x);
     float cover = smoothstep(-.117,.263,clouds.x+.28*clouds.y-.136*d.y);
-    float density = smoothstep(.231,.386,p)*(1.-smoothstep(.51,.61,p));
+    float density = smoothstep(.157,.397,p)*(1.-smoothstep(.501,.62,p));
     vec3 n = vec3(d,sqrt(max(.0,1.-dot(d,d))));
     vec2 st = vec2(.5)+vec2(atan(n.x,max(n.z,.0001))*.159155,asin(clamp(n.y,-1.,1.))*.31831);
     float albedo = texture2D(uMoon,st).g;
@@ -60,6 +63,7 @@ export const horizonLight = /* glsl */ `
     lunar += .09*light*ice;
     vec3 day = mix(vec3(.382,.5,.573),vec3(.99,.982,.89),.79*lambert*terrain+.06);
     lunar = mix(lunar,day,uDay);
+    lunar *= mix(vec3(1.),vec3(1.24,.89,.64),descent);
     float haze = pow(max(0.,.098+1.62*abs(r-1.)),-.46);
     sky += vec3(.181,.217,.244)*haze*light*density*(1.-.72*cover)*(1.-.91*uDay);
     float show = density*(1.-.68*cover)*(.975-.24*uDay);
@@ -69,7 +73,7 @@ export const horizonLight = /* glsl */ `
 
   vec3 iceField(vec3 sky, vec2 uv, vec3 clouds) {
     float p = uProgress, small = portrait();
-    float rise = smoothstep(.202,.436,p), fall = smoothstep(.466,.748,p);
+    float rise = smoothstep(.108,.437,p), fall = smoothstep(.466,.724,p);
     float sight = rise*(1.-fall);
     float height = .552-.067*small;
     float tip = .436-.195*small-.043*uReading*small;
@@ -87,6 +91,8 @@ export const horizonLight = /* glsl */ `
     float cold = .55+.45*smoothstep(-.14,.095,-clouds.x);
     snow = snow*mix(vec3(.71,.795,.84),vec3(1.01,1.,.985),uDay)*(.81+.21*cold);
     snow += ridge*mix(vec3(.1,.129,.158),vec3(.16,.131,.094),uDay);
+    float alpenglow = smoothstep(.465,.606,p);
+    snow *= mix(vec3(1.),vec3(1.31,.87,.627),alpenglow);
     float mist = gaussian((st.y-.28+.25*clouds.x+.1*clouds.y)*3.66);
     float dusk = nightfall();
     vec3 fog = mix(vec3(.29,.379,.43),vec3(.862,.888,.89),uDay);
@@ -100,7 +106,7 @@ export const horizonLight = /* glsl */ `
 
   vec3 settingSun(vec3 sky, vec2 uv, vec3 clouds) {
     float small = portrait();
-    vec2 centre = mix(vec2(.67-.051*small,.402-.106*small),vec2(.659,.51),ocean())-.077*uEye;
+    vec2 centre = vec2(sunAxis(uResolution.x/uResolution.y),mix(.402-.106*small,.51,ocean()))-.077*uEye;
     vec2 d = (uv-centre)*vec2(uResolution.x/uResolution.y,1.);
     float radius = .032-.011*small-(.014-.008*small)*ocean();
     float r = length(d)-radius;
@@ -114,7 +120,7 @@ export const horizonLight = /* glsl */ `
   vec3 braidedDelta(vec3 sky, vec2 uv, vec3 clouds) {
     float aspect = uResolution.x/uResolution.y;
     float small = portrait();
-    float sight = smoothstep(.507,.651,uProgress)*(1.-smoothstep(.723,.861,uProgress));
+    float sight = smoothstep(.47,.674,uProgress);
     float span = min(.916,aspect*.992);
     float floorY = .396-.061*small;
     vec2 st = vec2(max(.012,.28-.285*span+.19*(uProgress-.7))+uv.x*span,
@@ -129,13 +135,13 @@ export const horizonLight = /* glsl */ `
     vec3 plateau = ash*mix(vec3(.78,.65,.59),vec3(.993,1.012,.912),uDay);
     plateau += vec3(.011,.021,.028)+glimmer*vec3(.72,.426,.209)*flicker;
     plateau = mix(plateau,sky,.42*haze+mist);
-    return mix(sky,plateau,uDeltaMix*smoothstep(.0,.83,sight)*line);
+    return mix(sky,plateau,uDeltaMix*smoothstep(.0,.83,sight)*line*(1.-smoothstep(.774,.891,uProgress)));
   }
 
   vec3 cape(vec3 sky, vec2 uv, vec3 clouds) {
     float small = portrait();
-    float near = smoothstep(.807,.943,uProgress);
-    float reach = mix(.235,.466,near);
+    float near = smoothstep(.742,.935,uProgress);
+    float reach = seaLevel()-.046;
     float height = mix(.16,.297,near)-.061*small;
     float width = mix(.61,.565,near)+.5*small;
     float limit = .496+.109*small+.021*near;
