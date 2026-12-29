@@ -5,7 +5,7 @@ export const passage = /* glsl */ `
     return mix(-.014,.512,smoothstep(.69,.921,uProgress));
   }
 
-  float sunAxis(float aspect) {
+  float tideAxis(float aspect) {
     float small = 1.-smoothstep(.66,1.35,aspect);
     return mix(.67-.051*small,.659,smoothstep(.718,.874,uProgress));
   }

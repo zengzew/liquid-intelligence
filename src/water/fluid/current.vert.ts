@@ -104,14 +104,24 @@ export const course = /* glsl */ `
     offset -= .016 + .074*portrait*bell(t*5.);
     offset += .147*portrait*story*bell((t-.17)*6.);
     offset += opening*(.086*bell((t-.76)*4.2) + .076*portrait*bell((t-.25)*5.4));
-    // Compress only the outer swing. Fixed clipping on narrow screens
-    // would flatten the arc or take the main current out of the frame.
-    float arc = .289+.05*bell((t-.229)*5.8);
-    float turn = arc+.056*tanh((offset-arc)/.104);
-    offset = mix(offset,turn,opening*portrait*smoothstep(.19,.365,offset));
     float compact = portrait*(1.-smoothstep(575.,800.,uHeight));
     float readingRoom = .06 + portrait*(.22 + .075*(1.-tall)) + .15*compact;
     offset += (uReading*readingRoom+.049*compact*story)*bell((t-.46+.046*compact)*4.25);
+    // The outer bend clears the lit face as the ridge reaches the moon.
+    float summit = bell((course-.416)*9.9);
+    offset += (.073+.046*portrait)*summit*bell((t-.566)*4.43);
+    width *= 1.-.175*summit;
+
+    // Round the swing at the edge of a portrait frame. Keep a narrow
+    // strip visible beside the project as the stream circles the moon.
+    float lunar = smoothstep(.263,.353,course)*(1.-smoothstep(.556,.619,course));
+    float framing = mix(lunar,1.,uReading*smoothstep(.5,.556,course));
+    float turn = bell((t-.229-.067*compact*uReading)*(5.8-2.*uReading));
+    float arc = .289+.05*turn+framing*(.057*turn+.011*compact+.015*uReading);
+    float limit = arc+.056*tanh((offset-arc)/.104);
+    offset = mix(offset,limit,(opening+framing)*portrait*smoothstep(.204,.385,offset));
+    width *= 1.-.271*turn*framing*portrait;
+
     float depth = .13*sin(1.11*bend-.75) + .035*cos(1.56*wave) + .21*(uProgress-tail);
 
     // Closed elliptical sections have both thickness and a twisting rim.
@@ -133,14 +143,14 @@ export const course = /* glsl */ `
     float incline = radians(64. - 35.*smoothstep(.06, .81, course));
     point.yz = mat2(cos(incline), -sin(incline), sin(incline), cos(incline)) * point.yz;
     if (uProgress > .70) {
-      // First pin the foot of the stream to the reflected sun. Unroll
+      // First pin the foot of the stream to the lunar reflection. Unroll
       // the upper bend later, so the horizon can open through the arc.
       float bank = 1.-t-seaLevel();
       float join = smoothstep(.713,.826,uProgress);
       float pull = smoothstep(.758,.903,uProgress);
       float fan = 1.-smoothstep(-.165,.152,bank);
       float arc = .174*sin(7.5*bank)-.046*sin(12.*bank);
-      float axis = sunAxis(aspect)-.5 + arc*(1.-.87*pull)*smoothstep(-.132,.062,bank);
+      float axis = tideAxis(aspect)-.5 + arc*(1.-.87*pull)*smoothstep(-.132,.062,bank);
       axis += pull*(.37+.72*pull)*smoothstep(-.048,.672,bank);
       axis += .019*sin(6.3*t-.39*uTime)*smoothstep(-.05,.25,bank);
       float hold = portrait*(1.-smoothstep(.757,.805,uProgress));

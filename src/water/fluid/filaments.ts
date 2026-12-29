@@ -38,8 +38,8 @@ export const filamentVertex = /* glsl */ `
     float pulse = .5+.5*sin(.53*uTime+6.57*id+7.*t-uProgress*18.);
     float presence = (.24+.76*turn)*(1.-smoothstep(.68,.77,uProgress));
     presence *= (.26+.74*pulse)*smoothstep(.74,.91,here.x/here.w+1.+turn);
-    float copper = (id==20. || id==15.) ? 1. : 0.;
-    vStroke = vec4(across,presence,seed,copper);
+    float accent = (id==20. || id==15.) ? 1. : 0.;
+    vStroke = vec4(across,presence,seed,accent);
     gl_Position = here;
   }
 `;
@@ -49,8 +49,8 @@ export const filamentFragment = /* glsl */ `
   varying vec4 vStroke;
   void main() {
     float opacity = 1.-smoothstep(.0,.61+.31*vStroke.z,abs(vStroke.x));
-    vec3 line = mix(vec3(.68,.795,.84), vec3(.06,.115,.147),uDay);
-    if (vStroke.w>.5) line = mix(vec3(1.,.495,.243),vec3(.807,.274,.083),uDay);
+    vec3 line = mix(vec3(.808,.922,1.), vec3(.304,.437,.508),uDay);
+    if (vStroke.w>.5) line = mix(vec3(1.,.926,.753),vec3(.748,.637,.439),uDay);
     gl_FragColor = vec4(line,opacity*vStroke.y*(.28+.43*vStroke.z));
   }
 `;

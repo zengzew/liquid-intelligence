@@ -10,8 +10,8 @@ const fluidFragment = /* glsl */ `
   varying vec3 vNormal;
   varying vec4 vChannel;
 
-  // Treat the stream as a wash of ink. Each layer draws a little of the
-  // background through the surface, from unbroken glass to feathered edges.
+  // The same silver highlights run down both branches. Thin parts of
+  // each fold let the sky through, even with the moon directly behind.
   vec3 currentLight(vec2 uv, vec3 view, vec3 normal, out float cover) {
     float angle = vChannel.x, u = cos(angle), wave = vChannel.z;
     float thickness = abs(sin(angle));
@@ -24,52 +24,72 @@ const fluidFragment = /* glsl */ `
     vec2 curl = .061*(tendril.rg-.5)+.021*(wash.br-.5);
     vec3 filament = texture2D(uWeather,(q+curl)*vec2(3.1,.94)+.43).rgb;
     vec3 fine = texture2D(uWeather,(q+curl*1.18)*vec2(11.7,3.6)+.132).rgb;
-    float ink = .56*wash.r+.29*tendril.r+.21*filament.r+.13*(fine.r-.5);
+    float density = .56*wash.r+.29*tendril.r+.21*filament.r+.13*(fine.r-.5);
     float distortion = dot(vec3(wash.r,tendril.r,filament.r)-.5,vec3(.46,.23,.09));
     vec3 n = normalize(normal + vec3(distortion, .26*distortion+.048*(fine.b-.5), .0));
     float facing = clamp(dot(n,view),0.,1.);
     float fresnel = pow(1.-facing, 3.);
     vec3 r = reflect(-view,n);
     vec3 refracted = refract(-view,n,.75);
-    vec3 glass = texture2D(uSky,uv+.225*refracted.xy+.19*curl+.05*(filament.rb-.5)).rgb;
-    vec3 pearl = mix(vec3(.76,.853,.91),vec3(1.,.98,.93),uDay);
-    vec3 carbon = mix(vec3(.003,.009,.016),vec3(.008,.024,.036),uDay);
-    vec3 steel = mix(vec3(.128,.248,.33),vec3(.191,.34,.39),uDay);
+    vec2 lens = .129*refracted.xy+.119*curl+.013*(filament.rb-.5);
+    vec3 glass = texture2D(uSky,uv+lens).rgb;
+    glass = mix(glass,texture2D(uSky,uv+.55*lens).rgb,.36);
+    vec3 disc = moonFrame();
+    vec2 toMoon = (disc.xy-uv)*vec2(uResolution.x/uResolution.y,1.);
+    float backlight = (1.-smoothstep(.71,1.44,length(toMoon)/disc.z))
+                    * smoothstep(.09,.36,uProgress);
+    // The first fold carries a glint down to the basin. At the divide
+    // it travels along both rims and reaches the breakers with the tide.
+    float path = mix(.13,.668,smoothstep(.013,.813,uProgress));
+    float leading = gaussian(6.1*(vChannel.y-path));
+    float warmth = nightfall();
+    vec3 pearl = mix(vec3(.932,.966,1.),vec3(1.,.979,.912),uDay);
+    pearl = mix(pearl,vec3(1.,.909,.753),.76*warmth);
+    vec3 shade = mix(vec3(.135,.195,.261),vec3(.081,.145,.191),uDay);
+    vec3 metal = mix(vec3(.661,.747,.812),vec3(.493,.573,.623),uDay);
     float key = .56*r.x + .8*r.y - .21*vPoint.y;
     float edge = -.84*r.x + .52*r.y + .24*vPoint.y;
-    float shine = gaussian((key+.32)*5.) * (.17+.83*smoothstep(-.7,.6,r.z))
-                + .57*gaussian((edge-.53)*8.) * smoothstep(-.29,.7,r.y);
-    float glints = gaussian((key+.26)*23.) * (.22+.54*tendril.r)
-                 + .8*gaussian((edge-.54)*64.) * smoothstep(-.19,.33,r.y);
-    float pigment = smoothstep(.35,.74,ink+.14*(thickness-.5));
-    float clear = smoothstep(.51,.88,1.-ink);
-    vec3 liquid = carbon+steel*(.13*filament.r + .21*fresnel+.32*clear)
-                + pearl*(.29*shine+.46*glints)*(.25+.64*filament.r);
-    vec3 result = mix(liquid,glass,.043+.62*clear+.34*(1.-pigment));
-    result += pearl*(.31*fresnel+.115)*smoothstep(.42,.88,filament.r+.3*(fine.r-.5));
-    result += pearl*.45*smoothstep(.697,.93,fine.r)*smoothstep(.38,.83,filament.g);
-    float silver = gaussian((q.x+.54+curl.x)*54.)+.7*gaussian((q.x-.71)*88.);
-    result += pearl*silver*(.02+.39*filament.r);
-    float smoke = .34*ink+.34*wash.g+.32*filament.r;
-    cover = smoothstep(.29,.71,thickness*(.68+.18*thickness)+smoke-.34);
+    float light = gaussian((key+.32)*3.86)*(.23+.77*smoothstep(-.7,.6,r.z))
+                + .67*gaussian((edge-.53)*7.)*smoothstep(-.29,.7,r.y);
+    float glints = gaussian((key+.26)*27.)*(.39+.65*tendril.r)
+                 + .94*gaussian((edge-.54)*57.)*smoothstep(-.19,.33,r.y);
+    float fold = .49+.28*sin(q.x*8.3-.45*wave+1.1)+.145*cos(q.x*18.+.9*wave)+.28*(tendril.b-.5);
+    float lustre = smoothstep(.24,.846,.455*density+.32*fold+.26*filament.g+.117*(fine.r-.5));
+    vec3 body = mix(shade,metal,lustre);
+    float sheen = .52*light+.475*glints+.213*fresnel;
+    body += pearl*(sheen+.19*fold)*(.5+.79*filament.r);
+    float thin = 1.-smoothstep(.325,.793,density+.16*(thickness-.5));
+    vec3 result = mix(body,glass,.106+.427*thin+.061*backlight-.072*uDay);
+    result += pearl*(.215*fresnel+.119)*smoothstep(.44,.84,filament.r+.27*(fine.r-.5));
+    result += pearl*.42*smoothstep(.69,.96,fine.r)*smoothstep(.38,.83,filament.g);
+    float contour = gaussian((q.x+.54+curl.x)*54.)+.7*gaussian((q.x-.71)*88.);
+    result += pearl*contour*(.079+.325*filament.r);
+    float veil = .34*density+.34*wash.g+.32*filament.r;
+    cover = smoothstep(.316,.74,thickness*(.68+.18*thickness)+veil-.34);
+    cover *= 1.-(.265*thin+.053)*(.86+.14*backlight)*(1.-.66*uDay);
 
-    // A copper caustic catches the light of the break in the clouds.
+    // A moving caustic narrows into the path of light on the sea.
     float thread = u+(.204+.211*sin(.86*wave-.43)+.085*cos(1.47*wave+.2))*(1.-vChannel.w);
     float width = clamp(fwidth(thread)*.63,.003,.058);
-    float pulse = (.34+.66*gaussian(1.9*sin(wave*.69+2.)))*(1.-.66*uBranch);
-    vec3 copper = vec3(1.,.34,.094);
-    result += copper*(.97*gaussian(thread/width)+.33*gaussian(thread*46.)+.12*gaussian(thread*9.))*pulse;
-    result += copper*gaussian((thread-.052)*126.)*.41*(1.-wash.r);
-    return result;
+    float pulse = (.42+.58*gaussian(1.9*sin(wave*.69+2.)))*(1.-.29*uBranch);
+    vec3 platinum = mix(vec3(1.,.948,.803),vec3(1.,.831,.608),warmth);
+    float flash = gaussian(thread*10.) + .47*gaussian((thread+.08)*18.);
+    result += platinum*leading*(.38*flash+.17*light+.092*fresnel);
+    result += platinum*(.82*gaussian(thread/width)+.328*gaussian(thread*42.)+.173*gaussian(thread*8.))*pulse;
+    result += platinum*gaussian((thread-.052)*118.)*.35*(1.-wash.r);
+    // Compress the highlights together, preserving hue at the white point.
+    float peak = max(result.r,max(result.g,result.b));
+    float limit = min(.755,peak)+.26*(1.-exp(-4.*max(.0,peak-.755)));
+    return result*(limit/max(.001,peak));
   }
 
-  // A long swell carries the small wind ripples. Project the cloud break
+  // A long swell carries the small wind ripples. Project the lunar disc
   // into their slopes, so the glints narrow as they approach the horizon.
   vec3 seaLight(vec2 uv, vec3 n) {
     float aspect = uResolution.x / uResolution.y;
     float depth = max(.0, .362*(vChannel.y+.31));
     float nearField = smoothstep(.012,.51,depth);
-    float x = (uv.x-sunAxis(aspect))*aspect;
+    float x = (uv.x-tideAxis(aspect))*aspect;
     float sweep = 1.37*vChannel.z + vChannel.y * 7.8;
     float fold = n.z*sign(n.y) + .16*n.x;
     float swell = fold * mix(8.6, 3., sqrt(nearField));
@@ -85,7 +105,7 @@ const fluidFragment = /* glsl */ `
     vec2 capillary = texture2D(uWeather,plane*vec2(6.4,11.8)+.077*crest.rg-vec2(.0,advance*8.)).rb-.5;
     float slope = swell+.3*wind.x+.223*crest.x+.131*broken.x+.085*capillary.x+.04*warp;
     float line = x + .13*wind.y +.12*crest.g +.072*broken.y + .035*warp;
-    // The copper line breaks across successive crests before dispersing.
+    // The pale caustic breaks across successive crests before dispersing.
     float mouth = smoothstep(.74,.811,uProgress)*(1.-smoothstep(.836,.915,uProgress));
     float flow = mouth*(1.-smoothstep(.02,.31,depth));
     line = mix(line,x+.026*capillary.y+.052*broken.g,.89*flow);
@@ -96,13 +116,13 @@ const fluidFragment = /* glsl */ `
     vec3 reflection = texture2D(uSky,vec2(uv.x + .19*n.x+.1*wind.x, seaLevel()+.038+abs(slope)*1.01)).rgb;
     vec3 dark = mix(vec3(.008,.023,.032),vec3(.084,.14,.167),uDay);
     vec3 silver = mix(vec3(.408,.505,.56), vec3(.806,.854,.822),uDay);
-    vec3 ember = mix(vec3(1.,.55,.287),vec3(1.,.795,.522),uDay);
+    vec3 moon = mix(vec3(1.,.931,.787),vec3(1.,.806,.548),nightfall());
     vec3 sea = mix(dark,silver,.063+.4*smoothstep(-.19,.27,slope));
     sea = mix(sea,reflection,.19+.56*gleam);
     sea *= .89-.4*nearField;
     sea += silver*ridge*(.093+.21*falloff);
-    sea += ember*focus*(.083+.19*gleam+1.3*ridge+flow*(.08+.44*gleam));
-    sea += ember*falloff*(.026+.087*gleam);
+    sea += moon*focus*(.083+.19*gleam+1.3*ridge+flow*(.08+.44*gleam));
+    sea += moon*falloff*(.026+.087*gleam);
     float mist = exp(-depth*24.);
     vec3 coast = texture2D(uSky,uv + min(depth,.06)*vec2(.67*wind.x,.91+.56*broken.y)).rgb;
     sea = mix(sea,coast,mist);
@@ -126,7 +146,7 @@ const fluidFragment = /* glsl */ `
     if (dot(n, view) < 0.) n = -n;
     float cover;
     vec3 result = currentLight(uv,view,n,cover);
-    fade *= 1.-uBranch*smoothstep(.731,.792,uProgress);
+    if (uBranch>.5) fade *= smoothstep(.457,.568,uProgress)*(1.-smoothstep(.731,.792,uProgress));
     if (uProgress > .7) {
       float depth = seaLevel()-uv.y;
       float broken = texture2D(uWeather,vec2(uv.x*2.7,depth*24.-.27*uTime)).b-.5;

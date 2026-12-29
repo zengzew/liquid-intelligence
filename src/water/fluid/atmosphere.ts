@@ -5,32 +5,47 @@ import { passage } from "./passage";
 export const atmosphere = /* glsl */ `
   uniform vec2 uResolution, uEye;
   uniform sampler2D uWeather, uSky;
-  uniform float uProgress, uDay, uTime;
+  uniform float uProgress, uDay, uTime, uReading, uHeight;
   ${passage}
   float gaussian(float a) { return exp(-a * a); }
 
   float portrait() { return 1. - smoothstep(.66, 1.35, uResolution.x / uResolution.y); }
   float nightfall() { return gaussian((uProgress - .68) * (uProgress<.68 ? 8.5 : 6.7)); }
   float ocean() { return smoothstep(.712, .898, uProgress); }
-  vec2 lightPosition() {
-    float turn = gaussian((uProgress-.239)*9.6);
-    float voice = gaussian((uProgress-.46)*9.);
-    vec2 lamp = vec2(.571 + .128*turn + .055*voice + .11*nightfall(),
-                     .35 + .36*turn + .236*voice - .09*portrait());
-    return mix(lamp, vec2(.659,.508), ocean()) - .046*uEye;
+  // One disc for the sky and the water. The camera clears the low cloud,
+  // passes the summit, then watches the lower limb disappear into the tide.
+  // xy are screen coordinates, z is a radius in units of frame height.
+  vec3 moonFrame() {
+    float p = uProgress, aspect = uResolution.x/uResolution.y;
+    float stacked = 1.-smoothstep(1.09,1.11,aspect);
+    float rise = smoothstep(.105,.439,p);
+    float descent = smoothstep(.469,.746,p);
+    float coast = smoothstep(.708,.928,p);
+    float compact = 1.-smoothstep(555.,849.,uHeight);
+    float ceiling = .675-.091*uReading-compact*(.055+.038*uReading);
+    float peak = mix(min(.593,.335*aspect),min(.338,.584*aspect),stacked);
+    float radius = peak*(.52+.48*rise);
+    vec2 centre = vec2(mix(.748,.57,stacked),mix(.525,ceiling-peak,stacked));
+    centre -= (1.-rise)*vec2(.231,.343-.131*stacked);
+    float low = .287-.051*portrait();
+    float arc = mix(low,.443,coast)-.086*smoothstep(.91,1.,p);
+    centre = mix(centre,vec2(tideAxis(aspect),arc),descent);
+    float reach = mix(.268,.172,coast);
+    radius = mix(radius,min(reach,aspect*mix(.399,.302,coast)),descent);
+    return vec3(centre-.049*uEye,radius);
   }
 
-  vec3 air(vec2 uv) {
-    vec2 d = (uv - lightPosition()) * vec2(2.63, 2.88 + 4.8*ocean());
+  vec3 air(vec2 uv, vec2 lightPosition) {
+    vec2 d = (uv - lightPosition) * vec2(2.63, 2.88 + 4.8*ocean());
     float light = exp(-dot(d,d));
     float silver = gaussian((uv.y - mix(.31,.51,ocean())) * 6.7) * gaussian(2.12*(uv.x-.59));
     float ember = nightfall();
     vec3 dark = mix(vec3(.036,.063,.083), vec3(.142,.212,.246), .5*uv.x+.24*uv.y);
-    vec3 haze = mix(vec3(.71,.793,.805), vec3(.954,.607,.367), ember);
+    vec3 haze = mix(vec3(.71,.793,.805), vec3(.989,.718,.473), ember);
     dark = mix(dark, haze, .926*light);
     dark += vec3(.18,.157,.141) * silver;
     vec3 pale = mix(vec3(.96,.934,.874), vec3(.535,.641,.684), .83*uv.x+.16*uv.y);
-    pale = mix(pale, vec3(1.04,1.,.909) - ember*vec3(.0,.13,.235), light);
+    pale = mix(pale, vec3(1.04,1.,.909) - ember*vec3(.0,.072,.155), light);
     pale += vec3(.056,.063,.054) * silver;
     return mix(dark,pale,uDay);
   }
@@ -61,7 +76,6 @@ export const skyDisplay = /* glsl */ `
 export const skyFragment = /* glsl */ `
   ${atmosphere}
   varying vec2 vUv;
-  uniform float uReading, uHeight;
 
   // The wind shears the high clouds faster than the low banks of fog.
   vec3 cloudField(vec2 uv) {
@@ -80,6 +94,20 @@ export const skyFragment = /* glsl */ `
     float high = (front.r-.5) + .36*(vapor.r-.5) + .13*(drift-.5);
     float low = texture2D(uWeather,q * vec2(.27,1.45) + .35*wind+.1*bend+vec2(.7,.4)).r;
     return vec3(high,low-.5,drift-.5);
+  }
+
+  // The camera moves the stars. The wind changes their visibility.
+  float starlight(vec2 uv, float vapor) {
+    vec2 view = (uv-.5+.024*uEye)*vec2(uResolution.x/uResolution.y,1.);
+    vec2 cell = (view-vec2(.018,.121)*uProgress)*39.;
+    vec3 seed = fract(floor(cell).xyx*vec3(.1423,.1567,.1131));
+    seed += dot(seed,seed.zyx+31.32);
+    vec3 star = fract((seed.yxz+seed.zzy)*seed.zxy);
+    vec2 ray = fract(cell)-.062-.876*star.xy;
+    float size = .019+.022*pow(star.z,15.);
+    float dust = exp(-dot(ray,ray)/(size*size));
+    float clear = 1.-smoothstep(-.13,.12,vapor);
+    return dust*(.35+.69*clear)*smoothstep(.501,1.,star.z);
   }
 
   ${horizonLight}
@@ -106,35 +134,49 @@ export const skyFragment = /* glsl */ `
   void main() {
     vec2 uv = vUv;
     float aspect = uResolution.x / uResolution.y;
-    float small = portrait(), dusk = nightfall(), horizon = ocean();
-    vec2 d = (uv - lightPosition()) * vec2(aspect, 1.);
+    float small = portrait(), dusk = nightfall();
+    vec3 disc = moonFrame();
+    vec2 opening = vec2(.61,.343-.091*small)-.046*uEye;
+    vec2 lightPosition = mix(opening,disc.xy,smoothstep(.076,.338,uProgress));
+    vec2 d = (uv - lightPosition) * vec2(aspect, 1.);
     vec3 clouds = cloudField(uv);
     float vapor = clouds.x + .43*clouds.y;
-    vec3 sky = air(uv+.058*clouds.xy);
-    float height = uv.y - lightPosition().y;
+    vec3 sky = air(uv+.058*clouds.xy,lightPosition);
+    float height = uv.y - lightPosition.y;
     float ceiling = smoothstep(-.17,.37,height+.5*vapor);
-    float sun = exp(-dot(d,d)*14.);
+    float glow = exp(-dot(d,d)*14.);
     vec3 storm = mix(vec3(.01,.022,.034),vec3(.202,.292,.335),uDay);
     vec3 mist = mix(vec3(.85,.886,.87),vec3(1.,.97,.894),uDay);
     float rain = smoothstep(.016,.36,vapor+.026) * (.72+.28*ceiling);
-    sky = mix(sky,storm,rain*(.74-.22*sun));
-    sky = mix(sky,mist,(.395+.125*sun)*smoothstep(.07,.5,-vapor)*(.34+.66*ceiling));
+    sky = mix(sky,storm,rain*(.74-.22*glow));
+    sky = mix(sky,mist,(.395+.125*glow)*smoothstep(.07,.5,-vapor)*(.34+.66*ceiling));
     sky += (.115-.039*uDay) * (clouds.y+.5*clouds.z);
     float gap = gaussian((height+.031*clouds.y)*10.) * exp(-d.x*d.x*7.);
     sky += gap*mix(vec3(.132,.113,.086),vec3(.226,.076,.025),dusk);
-    sky += dusk*(.09+sun)*vec3(.231,.074,.006);
+    sky += dusk*(.09+glow)*vec3(.178,.073,.015);
 
-    if (uProgress>.157 && uProgress<.62) sky = moonlight(sky,uv,clouds);
-    if (uProgress>.52) sky = settingSun(sky,uv,clouds);
+    float summit = gaussian((uProgress-.436)*6.8);
+    vec3 blue = mix(vec3(.081,.105,.215),vec3(.331,.475,.555),uDay);
+    sky = mix(sky,blue,summit*(.526+.14*ceiling));
+    if (uProgress>.153 && uProgress<.695 && uDay<1.) {
+      float clear = smoothstep(.153,.362,uProgress)*(1.-smoothstep(.483,.695,uProgress));
+      float stars = starlight(uv,vapor)*smoothstep(.409,.813,uv.y);
+      sky += stars*clear*(1.-uDay)*vec3(.86,.912,1.);
+    }
+    vec3 mistLight = sky;
+    if (uProgress>.105) sky = moonlight(sky,uv,clouds,disc);
     float fall = rainVeil(uv,clouds.x);
     sky = mix(sky,storm,fall*(.46-.2*uDay)*(1.-smoothstep(.24,.47,uProgress))*smoothstep(.24,.56,uv.x));
     if (uProgress>.108 && uProgress<.724) sky = iceField(sky,uv,clouds);
     if (uProgress<.331) sky = volcanicPlain(sky,uv,clouds);
-    if (uProgress>.47 && uProgress<.891) sky = braidedDelta(sky,uv,clouds);
+    if (uProgress>.47 && uProgress<.891) sky = braidedDelta(sky,uv,clouds,mistLight);
     if (uProgress>.742) sky = cape(sky,uv,clouds);
 
     float shadow = gaussian((uv.x-.175)*3.15) * gaussian((uv.y-.58-.17*small)*3.7);
     shadow = max(shadow,small*gaussian((uv.y-.81)*4.4));
+    float cut = mix(.714-.109*uReading,.552-.125*uReading,1.-smoothstep(525.,849.,uHeight));
+    float mask = smoothstep(cut-.07,cut+.054,uv.y);
+    shadow *= mix(1.,mix(.48+.52*mask,mask,small),summit);
     sky = mix(sky, mix(vec3(.025,.052,.069), vec3(.936,.927,.88), uDay),
               shadow * (.84-.39*gaussian((uProgress-.231)*10.)));
     float lens = smoothstep(.365,.83,length((uv-.5)*vec2(1.,.91)));

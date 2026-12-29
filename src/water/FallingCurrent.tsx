@@ -166,7 +166,8 @@ export default function FallingCurrent({
     }
     if (stream.current) stream.current.visible = progress < 0.91;
     if (surface.current) surface.current.visible = progress > 0.7;
-    if (tributary.current) tributary.current.visible = progress < 0.8;
+    if (tributary.current)
+      tributary.current.visible = progress > 0.45 && progress < 0.8;
     if (filaments.current) filaments.current.visible = progress < 0.77;
     if (headland.current) headland.current.visible = progress < 0.179;
 

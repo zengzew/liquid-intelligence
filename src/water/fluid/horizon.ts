@@ -31,43 +31,42 @@ export const horizonLight = /* glsl */ `
     return mix(sky,rock,edge*uHighlandsMix*(1.-smoothstep(.251,.331,uProgress)));
   }
 
-  // Sample a spherical lunar surface with a fixed terminator. Wind occludes
-  // the limb in front, while light scatters through the lower cloud bank.
-  vec3 moonlight(vec3 sky, vec2 uv, vec3 clouds) {
-    float p = uProgress, aspect = uResolution.x/uResolution.y;
-    float stacked = 1.-smoothstep(1.094,1.106,aspect);
-    float approach = smoothstep(.147,.439,p);
-    float descent = smoothstep(.47,.642,p);
-    float compact = 1.-smoothstep(555.,849.,uHeight);
-    // Frame the upper limb below the text on both phones and square tablets.
-    float radius = min(mix(.269,.226,stacked),aspect*mix(.166,.335,stacked))*(.91+.09*approach);
-    float ceiling = .675-.081*uReading-compact*(.065+.034*uReading);
-    vec2 centre = vec2(mix(.591,.395,stacked),mix(.618,min(.516,ceiling-radius),stacked));
-    centre += vec2(-.262+.096*stacked,-.32)*(1.-approach)-.039*uEye;
-    centre = mix(centre,vec2(sunAxis(aspect),.402-.106*portrait()),descent);
-    vec2 d = (uv-centre)*vec2(aspect,1.)/radius;
+  // The upper maria catch direct light. Scattering and wind soften the
+  // lower limb into the same mist that obscures the foot of the mountains.
+  vec3 moonlight(vec3 sky, vec2 uv, vec3 clouds, vec3 disc) {
+    vec2 d = (uv-disc.xy)*vec2(uResolution.x/uResolution.y,1.)/disc.z;
     float r = length(d);
-    float edge = 1.-smoothstep(.996,1.004,r);
-    float light = .46+.54*smoothstep(-.4,.87,d.y+.48*d.x);
-    float cover = smoothstep(-.117,.263,clouds.x+.28*clouds.y-.136*d.y);
-    float density = smoothstep(.157,.397,p)*(1.-smoothstep(.501,.62,p));
-    vec3 n = vec3(d,sqrt(max(.0,1.-dot(d,d))));
+    float edge = 1.-smoothstep(.998,1.002,r);
+    float dusk = nightfall();
+    float density = smoothstep(.105,.401,uProgress);
+    float cloud = smoothstep(-.098,.268,clouds.x+.35*clouds.y-.205*d.y);
+    float clear = 1.-cloud*(mix(.78,.355,density)+.196*dusk);
+    float low = smoothstep(-.66,.465,d.y+.189*d.x);
+    float halo = exp(-4.39*abs(r-1.))+.39*exp(-27.*abs(r-1.));
+    vec3 glow = mix(vec3(.69,.805,1.),vec3(1.,.739,.473),dusk);
+    sky += glow*(.037+.108*low)*halo*clear*density*(1.-.77*uDay);
+
+    if (r>1.005) return sky;
+    vec3 n = vec3(d,sqrt(max(0.,1.-dot(d,d))));
     vec2 st = vec2(.5)+vec2(atan(n.x,max(n.z,.0001))*.159155,asin(clamp(n.y,-1.,1.))*.31831);
-    float albedo = texture2D(uMoon,st).g;
-    float terrain = mix(.77,clamp((albedo-.44)*1.97+.194,.13,1.1),uMoonMix);
-    float phase = max(0.,dot(n,vec3(.31,.34,.888)));
-    float lambert = pow(phase,.34);
-    vec3 ivory = vec3(1.05,1.027,.946);
-    vec3 ice = vec3(.78,.844,.91);
-    vec3 lunar = mix(ice*.24,ivory,lambert)*(.41+.68*terrain);
-    lunar += .09*light*ice;
-    vec3 day = mix(vec3(.382,.5,.573),vec3(.99,.982,.89),.79*lambert*terrain+.06);
+    float albedo = textureLod(uMoon,st,max(0.,log2(214./(disc.z*uResolution.y)))).g;
+    float terrain = mix(.73,clamp((albedo-.44)*2.42+.086,.02,1.07),uMoonMix);
+    float phase = max(0.,dot(n,vec3(.162,.295,.941)));
+    float lambert = .48+.52*pow(phase,.267);
+    vec3 ivory = mix(vec3(1.03,1.023,.952),vec3(1.106,.985,.814),dusk);
+    vec3 ice = mix(vec3(.182,.246,.395),vec3(.56,.373,.302),dusk);
+    float light = lambert*(.031+.874*terrain)+.391*low;
+    vec3 lunar = mix(ice,ivory,light);
+    lunar += vec3(.113,.105,.087)*low*(1.-dusk);
+    vec3 day = mix(vec3(.211,.337,.452),ivory,.107+.827*light);
     lunar = mix(lunar,day,uDay);
-    lunar *= mix(vec3(1.),vec3(1.24,.89,.64),descent);
-    float haze = pow(max(0.,.098+1.62*abs(r-1.)),-.46);
-    sky += vec3(.181,.217,.244)*haze*light*density*(1.-.72*cover)*(1.-.91*uDay);
-    float show = density*(1.-.68*cover)*(.975-.24*uDay);
-    show *= .4+.6*smoothstep(-.97,.045,d.y);
+    // Keep the maria visible across the high, sunlit side of the disc.
+    float bright = max(lunar.r,max(lunar.g,lunar.b));
+    if (bright>.784) lunar *= (.784+.232*(1.-exp(-4.32*(bright-.784))))/bright;
+    float fog = smoothstep(-.869,-.216,d.y+.146*clouds.y);
+    float show = density*clear*(1.-.053*uDay)*(.65+.35*low)*fog;
+    float bank = gaussian(15.*(uv.y-disc.y+.29*disc.z+.077*clouds.x));
+    show *= 1.-.34*bank*dusk;
     return mix(sky,lunar,edge*show);
   }
 
@@ -92,7 +91,7 @@ export const horizonLight = /* glsl */ `
     snow = snow*mix(vec3(.71,.795,.84),vec3(1.01,1.,.985),uDay)*(.81+.21*cold);
     snow += ridge*mix(vec3(.1,.129,.158),vec3(.16,.131,.094),uDay);
     float alpenglow = smoothstep(.465,.606,p);
-    snow *= mix(vec3(1.),vec3(1.31,.87,.627),alpenglow);
+    snow *= mix(vec3(1.),vec3(1.195,.937,.759),alpenglow);
     float mist = gaussian((st.y-.28+.25*clouds.x+.1*clouds.y)*3.66);
     float dusk = nightfall();
     vec3 fog = mix(vec3(.29,.379,.43),vec3(.862,.888,.89),uDay);
@@ -104,20 +103,7 @@ export const horizonLight = /* glsl */ `
     return mix(sky,snow,coverage*uSummitMix*smoothstep(.07,.74,sight));
   }
 
-  vec3 settingSun(vec3 sky, vec2 uv, vec3 clouds) {
-    float small = portrait();
-    vec2 centre = vec2(sunAxis(uResolution.x/uResolution.y),mix(.402-.106*small,.51,ocean()))-.077*uEye;
-    vec2 d = (uv-centre)*vec2(uResolution.x/uResolution.y,1.);
-    float radius = .032-.011*small-(.014-.008*small)*ocean();
-    float r = length(d)-radius;
-    float shadow = smoothstep(.018,.334,.78*clouds.x+.22*clouds.y-.37*d.y);
-    float visible = smoothstep(.52,.655,uProgress)*(1.-.87*shadow);
-    vec3 sun = vec3(1.29,1.23,.988);
-    float core = 1.-smoothstep(-.001,.001,r);
-    return mix(sky,sun,visible*core)+visible*sun*(.26*exp(-abs(r)*24.)+.045*exp(-abs(r)*8.));
-  }
-
-  vec3 braidedDelta(vec3 sky, vec2 uv, vec3 clouds) {
+  vec3 braidedDelta(vec3 sky, vec2 uv, vec3 clouds, vec3 mistLight) {
     float aspect = uResolution.x/uResolution.y;
     float small = portrait();
     float sight = smoothstep(.47,.674,uProgress);
@@ -133,8 +119,8 @@ export const horizonLight = /* glsl */ `
     float glimmer = smoothstep(.22,.57,ash.r)*smoothstep(.07,.47,.697-st.y);
     float flicker = texture2D(uWeather,st*vec2(3.29,6.24)-vec2(.013,.06)*uTime).b;
     vec3 plateau = ash*mix(vec3(.78,.65,.59),vec3(.993,1.012,.912),uDay);
-    plateau += vec3(.011,.021,.028)+glimmer*vec3(.72,.426,.209)*flicker;
-    plateau = mix(plateau,sky,.42*haze+mist);
+    plateau += vec3(.011,.021,.028)+glimmer*vec3(.89,.732,.537)*flicker;
+    plateau = mix(plateau,mistLight,.47*haze+mist);
     return mix(sky,plateau,uDeltaMix*smoothstep(.0,.83,sight)*line*(1.-smoothstep(.774,.891,uProgress)));
   }
 
