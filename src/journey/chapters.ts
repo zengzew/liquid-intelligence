@@ -104,9 +104,10 @@ export function getJourneyChapterTextPresence(
   progress: number,
   chapter: JourneyChapter,
 ) {
-  // Keep the horizon clear while the last fold opens out across the screen.
+  // Hold the open horizon at the ocean focus. The invitation appears
+  // as the last wave draws back from the sand.
   if (chapter.id === "ocean") {
-    return smoothstep((progress - 0.875) / (chapter.focus - 0.875));
+    return smoothstep((progress - 0.94) / 0.048);
   }
 
   const previous = JOURNEY_CHAPTERS[chapter.index - 1];

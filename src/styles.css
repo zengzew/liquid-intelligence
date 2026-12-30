@@ -422,6 +422,7 @@ button {
   white-space: pre-wrap;
 }
 
+.scroll-runway[data-between] .chapter--ocean,
 .scroll-runway[data-between] .chapter :is(a, button),
 .chapter[aria-hidden="true"] :is(a, button) {
   visibility: hidden;
@@ -430,13 +431,17 @@ button {
 
 .chapter--ocean {
   --chapter-presence: var(--chapter-ocean-presence);
-  top: 22svh;
+  top: 20svh;
+}
+
+.chapter--ocean h2 {
+  font-size: clamp(34px, 4vw, 68px);
 }
 
 .chapter__links {
   display: flex;
   gap: 6px;
-  margin: 20px 0 0 -11px;
+  margin: 14px 0 0 -11px;
 }
 
 .icon-action svg {
@@ -747,7 +752,11 @@ button {
   }
 
   .chapter--ocean {
-    top: 16svh;
+    top: 15svh;
+  }
+
+  .chapter--ocean h2 {
+    font-size: clamp(30px, min(10vw, 5.2svh), 54px);
   }
 
   .chapter__links {
@@ -777,7 +786,7 @@ button {
   .chapter--origin h1 {
     font-size: 6.42vw;
   }
-  .chapter h2 {
+  .work h2 {
     font-size: 6.6vw;
   }
   .chapter__role,
@@ -808,7 +817,7 @@ button {
     font-size: min(4.9vw, 9svh);
   }
 
-  .chapter h2 {
+  .work h2 {
     font-size: min(5.1vw, 10svh);
   }
 

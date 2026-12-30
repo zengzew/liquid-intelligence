@@ -1,13 +1,20 @@
 // The camera levels over a sloping shelf. Depth is inverse distance from
 // the eye on the sea plane, before the long swell displaces the surface.
 export const coastline = /* glsl */ `
+  // A single long wave moves up the beach, then recedes. Both phases
+  // follow scroll so the wet edge retraces the same arc on the way back.
+  float ebb() {
+    return smoothstep(.929,.995,uProgress);
+  }
+
   float sandbar(float x, float depth) {
     float bank = .094 + .47*pow(max(.0,x),.82);
     bank += .017*cos(x*11. + .39)+.013*sin(18.*x+.048);
     // Enter the tidal flats from the left, following the same line for
     // wave attenuation in the mesh and wet sand in the fragment shader.
-    bank += .115*(1.-smoothstep(.735,.932,uProgress));
-    return bank-depth+.044*smoothstep(.91,1.,uProgress);
+    bank += .115*(1.-smoothstep(.735,.89,uProgress));
+    bank += .074*smoothstep(.876,.929,uProgress)-.103*ebb();
+    return bank-depth;
   }
 `;
 
@@ -18,7 +25,7 @@ export const surfLight = /* glsl */ `
 
   // Incoming swash carries lacy foam up the black sand. The retreating
   // sheet leaves a separate band of still water reflecting the actual sky.
-  vec3 strandline(vec3 sea, vec2 uv, float depth) {
+  vec3 strandline(vec3 sea, vec2 uv, float depth, float path) {
     float facing = uResolution.x / uResolution.y;
     float bank = sandbar(uv.x,depth);
     if(bank>.214) return sea;
@@ -38,7 +45,7 @@ export const surfLight = /* glsl */ `
     float width = .008+.072*depth;
     float drift = .86*swell+.84*ripple.r+.55*ripple.g+.296*lace.r+.119*salt.r;
     float d = bank/width + drift;
-    float wet = 1.-smoothstep(.0,2.97,-bank/width);
+    float wet = 1.-smoothstep(.0,1.74*width+.058*ebb(),-bank-.016*ripple.r);
     vec3 grit = texture2D(uWeather,plane*5.31).rgb;
     vec2 slope = vec2(.574,-.416)+plane*vec2(.49,.945);
     vec3 gritColor = texture2D(uSand,slope).rgb;
@@ -48,9 +55,14 @@ export const surfLight = /* glsl */ `
     sand *= (.78+.33*grit.r+.13*grit.g);
     vec2 mirror = vec2(uv.x+.026*(grit.g-.5),.49+depth*.83+.018*grit.b);
     vec3 image = texture2D(uSky,mirror).rgb;
-    float shine = gaussian((uv.x-tideAxis(facing)+.073*ripple.r)*9.1);
-    sand += (.06+.52*wet)*image*(.65+.24*grit.b);
-    sand += vec3(.458,.412,.325)*shine*wet;
+    // Thin water left on the sand catches the same path in short,
+    // nearly horizontal glints. The exposed basalt stays matte.
+    float shine = gaussian((path+.042*ripple.r+.032*(grit.g-.5))*8.3);
+    vec2 skim = texture2D(uWeather,plane*vec2(2.2,19.)+.13*ripple.rg).rb-.5;
+    float glint = smoothstep(.04,.37,skim.x+.41*skim.y+.19*salt.r);
+    float sheen = (.23+.62*glint+.18*grit.g)*(.43+.57*ebb());
+    sand += (.045+.42*wet)*image*(.65+.24*grit.b);
+    sand += vec3(.493,.481,.442)*shine*wet*sheen;
     sand *= 1.-.55*smoothstep(.0,.16,-bank);
     sand = max(sand,vec3(.011,.018,.022));
     float edge = smoothstep(-.069,.0,d);
@@ -69,6 +81,7 @@ export const surfLight = /* glsl */ `
     wash *= .55+.42*salt.b+.21*lace.g+.67*bubbles.r;
     wash *= .39+.83*smoothstep(.26,.64,foam+.26*bubbles.g);
     vec3 milk = mix(vec3(.649,.718,.757),vec3(.99,.981,.918),uDay);
+    milk += vec3(.39,.342,.267)*shine;
     return mix(bed,milk,min(.96,wash)*smoothstep(.048,.148,depth));
   }
 `;

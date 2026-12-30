@@ -37,7 +37,7 @@ export const horizonLight = /* glsl */ `
     vec2 d = (uv-disc.xy)*vec2(uResolution.x/uResolution.y,1.)/disc.z;
     float r = length(d);
     float edge = 1.-smoothstep(.998,1.002,r);
-    float dusk = nightfall();
+    float dusk = nightfall()*(1.-.63*ocean());
     float density = smoothstep(.105,.401,uProgress);
     float cloud = smoothstep(-.098,.268,clouds.x+.35*clouds.y-.205*d.y);
     float clear = 1.-cloud*(mix(.78,.355,density)+.196*dusk);
@@ -55,7 +55,7 @@ export const horizonLight = /* glsl */ `
     float lambert = .48+.52*pow(phase,.267);
     vec3 ivory = mix(vec3(1.03,1.023,.952),vec3(1.106,.985,.814),dusk);
     vec3 ice = mix(vec3(.182,.246,.395),vec3(.56,.373,.302),dusk);
-    float light = lambert*(.031+.874*terrain)+.391*low;
+    float light = lambert*(.031+.874*terrain)+(.391-.089*ocean())*low;
     vec3 lunar = mix(ice,ivory,light);
     lunar += vec3(.113,.105,.087)*low*(1.-dusk);
     vec3 day = mix(vec3(.211,.337,.452),ivory,.107+.827*light);
@@ -67,6 +67,10 @@ export const horizonLight = /* glsl */ `
     float show = density*clear*(1.-.053*uDay)*(.65+.35*low)*fog;
     float bank = gaussian(15.*(uv.y-disc.y+.29*disc.z+.077*clouds.x));
     show *= 1.-.34*bank*dusk;
+    // A thin wind-sheared layer in front of the lower limb keeps the
+    // horizon humid while the upper maria stay in focus.
+    float veil = uv.y-seaLevel()+.072*clouds.y+.028*clouds.z;
+    show *= 1.-ocean()*(.49*gaussian(11.*veil)+.21*gaussian(57.*(veil-.044)));
     return mix(sky,lunar,edge*show);
   }
 
@@ -124,18 +128,22 @@ export const horizonLight = /* glsl */ `
     return mix(sky,plateau,uDeltaMix*smoothstep(.0,.83,sight)*line*(1.-smoothstep(.774,.891,uProgress)));
   }
 
-  vec3 cape(vec3 sky, vec2 uv, vec3 clouds) {
+  vec3 cape(vec3 sky, vec2 uv, vec3 clouds, vec3 disc) {
     float small = portrait();
     float near = smoothstep(.742,.935,uProgress);
     float reach = seaLevel()-.046;
     float height = mix(.16,.297,near)-.061*small;
-    float width = mix(.61,.565,near)+.5*small;
-    float limit = .496+.109*small+.021*near;
+    float aspect = uResolution.x/uResolution.y;
+    // Frame the first sea stack against the edge of the disc in both
+    // compositions. Its tip is one fifth of the plate from the right.
+    float stack = disc.x-.68*disc.z/aspect;
+    float width = max(.61+.5*small,(stack+.015)/.8);
+    float limit = mix(.496+.109*small,stack+.2*width,near);
     vec2 st = vec2(1.+(uv.x-limit)/width,(uv.y-reach)/height)+.104*uEye;
     if(st.x>1.04 || st.y>1.04) return sky;
     vec4 stone = texture2D(uHeadland,st);
     float surf = (1.-smoothstep(.0,.16,st.y+.092*clouds.y))*near;
-    float haze = .08+.37*smoothstep(.13,.99,st.x)+.29*surf;
+    float haze = .08+.18*smoothstep(.13,.99,st.x)+.34*surf;
     vec3 cliff = stone.rgb*mix(vec3(.45,.51,.55),vec3(.94,.955,.88),uDay);
     cliff = mix(cliff,sky,haze+.09*clouds.x);
     float edge = smoothstep(-.056,.02,st.y)*(1.-smoothstep(.986,1.,st.x));

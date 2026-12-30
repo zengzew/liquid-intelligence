@@ -148,16 +148,20 @@ export const course = /* glsl */ `
       float bank = 1.-t-seaLevel();
       float join = smoothstep(.713,.826,uProgress);
       float pull = smoothstep(.758,.903,uProgress);
+      float settle = smoothstep(.818,.898,uProgress);
       float fan = 1.-smoothstep(-.165,.152,bank);
       float arc = .174*sin(7.5*bank)-.046*sin(12.*bank);
-      float axis = tideAxis(aspect)-.5 + arc*(1.-.87*pull)*smoothstep(-.132,.062,bank);
-      axis += pull*(.37+.72*pull)*smoothstep(-.048,.672,bank);
+      float axis = tidePath(aspect,-bank)-.5 + arc*(1.-.51*pull)*smoothstep(.0,.082,bank);
+      axis += pull*(.37+.51*pull)*(1.-.74*settle)*smoothstep(.0,.672,bank);
       axis += .019*sin(6.3*t-.39*uTime)*smoothstep(-.05,.25,bank);
       float hold = portrait*(1.-smoothstep(.757,.805,uProgress));
       axis = mix(axis,.45,hold*bell(4.9*(t-.202)));
-      float flare = (.627-.37*pull)+.95*fan;
+      // The trailing fold falls into the mouth from above. Keep the
+      // submerged end on the same curve as the light on the sea plane.
+      float drop = .94*settle*max(.0,bank);
+      float flare = (.627-.37*pull)*(1.-.78*settle)+(.95-.52*pull)*fan;
       vec3 landing = vec3(aspect*axis+width*x*flare,
-                          .5-t,depth*.34+width*fold);
+                          .5-t-drop,depth*.34+width*fold);
       landing.xy *= 1.-landing.z/uDistance;
       point = mix(point,landing*mat3(viewMatrix),join);
       channel.w = smoothstep(.715,.805,uProgress)*(1.-smoothstep(.0,.267,bank));

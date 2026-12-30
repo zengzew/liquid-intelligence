@@ -7,7 +7,17 @@ export const passage = /* glsl */ `
 
   float tideAxis(float aspect) {
     float small = 1.-smoothstep(.66,1.35,aspect);
-    return mix(.67-.051*small,.659,smoothstep(.718,.874,uProgress));
+    return mix(.67-.051*small,.668-.076*small,smoothstep(.718,.89,uProgress));
+  }
+
+  // Continue the last bend of the stream over the shelf. Depth increases
+  // towards the eye, so the wide, near turn ends on the diagonal beach.
+  float tidePath(float aspect, float depth) {
+    float bend = -.059*smoothstep(-.026,.097,depth)
+                 +.116*smoothstep(.097,.225,depth)
+                 -.203*smoothstep(.225,.427,depth);
+    float span = min(1.43,1.65/aspect);
+    return tideAxis(aspect)+span*bend*smoothstep(.767,.874,uProgress);
   }
 
   float shoaling() {

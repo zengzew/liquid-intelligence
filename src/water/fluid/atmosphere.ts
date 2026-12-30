@@ -10,17 +10,20 @@ export const atmosphere = /* glsl */ `
   float gaussian(float a) { return exp(-a * a); }
 
   float portrait() { return 1. - smoothstep(.66, 1.35, uResolution.x / uResolution.y); }
-  float nightfall() { return gaussian((uProgress - .68) * (uProgress<.68 ? 8.5 : 6.7)); }
   float ocean() { return smoothstep(.712, .898, uProgress); }
+  float nightfall() {
+    float ember = gaussian((uProgress - .68) * (uProgress<.68 ? 8.5 : 6.7));
+    return mix(ember,.215,ocean()*smoothstep(.79,.94,uProgress));
+  }
   // One disc for the sky and the water. The camera clears the low cloud,
-  // passes the summit, then watches the lower limb disappear into the tide.
+  // passes the summit, then holds the moon half behind the horizon.
   // xy are screen coordinates, z is a radius in units of frame height.
   vec3 moonFrame() {
     float p = uProgress, aspect = uResolution.x/uResolution.y;
     float stacked = 1.-smoothstep(1.09,1.11,aspect);
     float rise = smoothstep(.105,.439,p);
     float descent = smoothstep(.469,.746,p);
-    float coast = smoothstep(.708,.928,p);
+    float coast = smoothstep(.716,.944,p);
     float compact = 1.-smoothstep(555.,849.,uHeight);
     float ceiling = .675-.091*uReading-compact*(.055+.038*uReading);
     float peak = mix(min(.593,.335*aspect),min(.338,.584*aspect),stacked);
@@ -28,10 +31,10 @@ export const atmosphere = /* glsl */ `
     vec2 centre = vec2(mix(.748,.57,stacked),mix(.525,ceiling-peak,stacked));
     centre -= (1.-rise)*vec2(.231,.343-.131*stacked);
     float low = .287-.051*portrait();
-    float arc = mix(low,.443,coast)-.086*smoothstep(.91,1.,p);
+    float arc = mix(low,.457,coast);
     centre = mix(centre,vec2(tideAxis(aspect),arc),descent);
-    float reach = mix(.268,.172,coast);
-    radius = mix(radius,min(reach,aspect*mix(.399,.302,coast)),descent);
+    float reach = mix(.268,.354-.049*stacked,coast);
+    radius = mix(radius,min(reach,aspect*mix(.399,.469,coast)),descent);
     return vec3(centre-.049*uEye,radius);
   }
 
@@ -158,6 +161,7 @@ export const skyFragment = /* glsl */ `
     float summit = gaussian((uProgress-.436)*6.8);
     vec3 blue = mix(vec3(.081,.105,.215),vec3(.331,.475,.555),uDay);
     sky = mix(sky,blue,summit*(.526+.14*ceiling));
+    sky = mix(sky,blue,.22*ocean()*ceiling);
     if (uProgress>.153 && uProgress<.695 && uDay<1.) {
       float clear = smoothstep(.153,.362,uProgress)*(1.-smoothstep(.483,.695,uProgress));
       float stars = starlight(uv,vapor)*smoothstep(.409,.813,uv.y);
@@ -170,13 +174,15 @@ export const skyFragment = /* glsl */ `
     if (uProgress>.108 && uProgress<.724) sky = iceField(sky,uv,clouds);
     if (uProgress<.331) sky = volcanicPlain(sky,uv,clouds);
     if (uProgress>.47 && uProgress<.891) sky = braidedDelta(sky,uv,clouds,mistLight);
-    if (uProgress>.742) sky = cape(sky,uv,clouds);
+    if (uProgress>.742) sky = cape(sky,uv,clouds,disc);
 
     float shadow = gaussian((uv.x-.175)*3.15) * gaussian((uv.y-.58-.17*small)*3.7);
     shadow = max(shadow,small*gaussian((uv.y-.81)*4.4));
     float cut = mix(.714-.109*uReading,.552-.125*uReading,1.-smoothstep(525.,849.,uHeight));
     float mask = smoothstep(cut-.07,cut+.054,uv.y);
     shadow *= mix(1.,mix(.48+.52*mask,mask,small),summit);
+    // The large portrait moon can reach into the text falloff.
+    shadow *= mix(1.,smoothstep(-.04,.125,length(d)-disc.z),ocean());
     sky = mix(sky, mix(vec3(.025,.052,.069), vec3(.936,.927,.88), uDay),
               shadow * (.84-.39*gaussian((uProgress-.231)*10.)));
     float lens = smoothstep(.365,.83,length((uv-.5)*vec2(1.,.91)));

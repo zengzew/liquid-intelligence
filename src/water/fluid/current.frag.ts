@@ -89,6 +89,7 @@ const fluidFragment = /* glsl */ `
     float aspect = uResolution.x / uResolution.y;
     float depth = max(.0, .362*(vChannel.y+.31));
     float nearField = smoothstep(.012,.51,depth);
+    float axis = tidePath(aspect,depth);
     float x = (uv.x-tideAxis(aspect))*aspect;
     float sweep = 1.37*vChannel.z + vChannel.y * 7.8;
     float fold = n.z*sign(n.y) + .16*n.x;
@@ -103,31 +104,45 @@ const fluidFragment = /* glsl */ `
     vec3 crest = texture2D(uWeather,trough).rgb-.5;
     vec3 broken = texture2D(uWeather,trough*3.31 + .12*crest.rg+vec2(.51,advance)).rgb-.5;
     vec2 capillary = texture2D(uWeather,plane*vec2(6.4,11.8)+.077*crest.rg-vec2(.0,advance*8.)).rb-.5;
+    // Short cross-waves disturb the image of the moon without bending
+    // the long swell. Keep their coordinates independent of its slope.
+    vec2 ripple = vec2(2.4*x/(.35+depth),7.3*log(.14+depth))+.23*wind;
+    vec2 chop = texture2D(uWeather,ripple+vec2(.015,-.12)*uTime).rb-.5;
     float slope = swell+.3*wind.x+.223*crest.x+.131*broken.x+.085*capillary.x+.04*warp;
-    float line = x + .13*wind.y +.12*crest.g +.072*broken.y + .035*warp;
-    // The pale caustic breaks across successive crests before dispersing.
-    float mouth = smoothstep(.74,.811,uProgress)*(1.-smoothstep(.836,.915,uProgress));
-    float flow = mouth*(1.-smoothstep(.02,.31,depth));
-    line = mix(line,x+.026*capillary.y+.052*broken.g,.89*flow);
-    float focus = gaussian(line * mix(31.,7.2,sqrt(nearField)));
-    float falloff = gaussian(line * mix(9.,3.,nearField));
+    slope += .193*chop.x+.093*chop.y;
+    // The caustic travels from the last fold to the breakers. As it
+    // passes, wave slopes split its reflection into silver fragments.
+    float front = .49*smoothstep(.793,.958,uProgress);
+    float flow = smoothstep(.749,.816,uProgress)*(1.-smoothstep(front+.01,front+.164,depth));
+    float scale = min(1.,1.21*aspect);
+    float ray = (uv.x-axis)*aspect/scale;
+    float drift = .061*wind.y+.069*crest.g+.054*broken.y+.022*warp+.077*chop.x;
+    float line = ray + drift*(.37+.63*nearField);
+    float focus = gaussian(line * mix(26.,8.1,sqrt(nearField)));
+    float falloff = gaussian(line * mix(9.,4.2,nearField));
+    float thread = gaussian((mix(ray,line,.66)+.035*capillary.y)*mix(78.,29.,nearField));
+    float facets = smoothstep(-.26,.2,chop.x+.69*capillary.x+.39*broken.g);
+    float pulse = gaussian((depth-front)*13.);
     float gleam = gaussian((slope+.04)*6.8);
     float ridge = gaussian((slope+.052+capillary.y*.031)*48.);
-    vec3 reflection = texture2D(uSky,vec2(uv.x + .19*n.x+.1*wind.x, seaLevel()+.038+abs(slope)*1.01)).rgb;
+    vec2 mirror = vec2(uv.x+.19*n.x+.1*wind.x,seaLevel()+.053+abs(slope));
+    vec2 scatter = vec2(.107*crest.x+.085*chop.y,.066+.231*broken.r);
+    vec3 reflection = .5*(texture2D(uSky,mirror+scatter).rgb+texture2D(uSky,mirror-scatter).rgb);
     vec3 dark = mix(vec3(.008,.023,.032),vec3(.084,.14,.167),uDay);
     vec3 silver = mix(vec3(.408,.505,.56), vec3(.806,.854,.822),uDay);
-    vec3 moon = mix(vec3(1.,.931,.787),vec3(1.,.806,.548),nightfall());
+    vec3 moon = mix(vec3(1.,.966,.878),vec3(1.,.806,.548),nightfall());
     vec3 sea = mix(dark,silver,.063+.4*smoothstep(-.19,.27,slope));
-    sea = mix(sea,reflection,.19+.56*gleam);
-    sea *= .89-.4*nearField;
-    sea += silver*ridge*(.093+.21*falloff);
-    sea += moon*focus*(.083+.19*gleam+1.3*ridge+flow*(.08+.44*gleam));
-    sea += moon*falloff*(.026+.087*gleam);
+    sea = mix(sea,reflection,.14*gaussian(3.8*slope)+.43*gleam);
+    sea *= .87-.36*nearField;
+    sea += silver*ridge*(.07+.172*falloff);
+    sea += moon*focus*(.059+.09*gleam+.94*ridge+flow*(.085+.28*gleam));
+    sea += moon*falloff*(.023+.062*gleam+.038*flow);
+    sea += vec3(.81,.908,1.)*thread*flow*(.23+.24*pulse)*(.27+.81*facets+.42*gleam);
     float mist = exp(-depth*24.);
     vec3 coast = texture2D(uSky,uv + min(depth,.06)*vec2(.67*wind.x,.91+.56*broken.y)).rgb;
     sea = mix(sea,coast,mist);
     if (shoaling() > 0.) {
-      sea = mix(sea,strandline(sea,uv,depth),shoaling());
+      sea = mix(sea,strandline(sea,uv,depth,line),shoaling());
     }
     return sea;
   }
@@ -151,7 +166,8 @@ const fluidFragment = /* glsl */ `
       float depth = seaLevel()-uv.y;
       float broken = texture2D(uWeather,vec2(uv.x*2.7,depth*24.-.27*uTime)).b-.5;
       float wet = smoothstep(.0,.194,depth+.133*broken);
-      fade *= (1.-wet)*(1.-smoothstep(.788,.906,uProgress));
+      float open = smoothstep(.806,.905,uProgress);
+      fade *= (1.-wet)*(1.-open);
     }
     gl_FragColor = vec4(result + grain()*.043, cover*fade);
   }
