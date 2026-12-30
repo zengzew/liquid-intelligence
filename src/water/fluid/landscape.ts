@@ -1,29 +1,26 @@
 import { useLayoutEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
-import { MirroredRepeatWrapping, TextureLoader, type Texture } from "three";
+import { MirroredRepeatWrapping, RepeatWrapping, TextureLoader, type Texture } from "three";
 import highlands from "./terrain/highlands.webp";
 import moss from "./terrain/moss.webp";
 import summit from "./terrain/summit.webp";
 import delta from "./terrain/delta.webp";
-import headland from "./terrain/headland.webp";
-import sand from "./terrain/sand.webp";
 // Lunar albedo, NASA's Scientific Visualization Studio / Ernie Wright,
-// LROC (NASA/GSFC/Arizona State University), https://svs.gsfc.nasa.gov/4720/
+// LROC (NASA/GSFC/Arizona State University), 4K LROC WAC color map
+// https://science.nasa.gov/svs/cgi-moon-kit/
 import moon from "./terrain/moon.webp";
 
 const maps = {
   uHighlands: highlands,
   uMoss: moss,
+  uDelta: delta,
   uSummit: summit,
   uMoon: moon,
-  uDelta: delta,
-  uHeadland: headland,
-  uSand: sand,
 };
 const names = Object.keys(maps) as (keyof typeof maps)[];
 
 // Load each layer independently. Even a slow or missing texture must leave
-// the procedural sky, current and scroll interaction available immediately.
+// the procedural sky and scroll interaction available immediately.
 export function useLandscape(motion: MediaQueryList) {
   const layers = useMemo(
     () =>
@@ -49,7 +46,8 @@ export function useLandscape(motion: MediaQueryList) {
     const loader = new TextureLoader();
     for (const layer of layers) {
       const texture = loader.load(maps[layer.name]);
-      if (layer.name === "uMoss" || layer.name === "uSand") {
+      if (layer.name === "uMoon") texture.wrapS = RepeatWrapping;
+      if (layer.name === "uMoss") {
         texture.wrapS = texture.wrapT = MirroredRepeatWrapping;
         texture.anisotropy = 4;
       }

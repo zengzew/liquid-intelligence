@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Color, MathUtils, type Group, type PointLight } from "three";
-import { JOURNEY_CHAPTERS, getJourneyChapterPresence } from "../chapters";
 import {
   createLiquidRibbonMaterial,
   createRibbonGeometry,
   dampThemeMix,
   getCurvePosition,
   updateLiquidMaterial,
+  waterPresence,
   type LiquidWorldProps,
 } from "./shared";
 
@@ -61,7 +61,7 @@ export default function OriginWorld({
 
   useFrame(({ clock }, delta) => {
     const progress = progressRef.current.current;
-    const presence = getJourneyChapterPresence(progress, JOURNEY_CHAPTERS[0]);
+    const presence = waterPresence(progress, 0, 0.03, 0.17);
     const mix = dampThemeMix(themeMix, theme, reducedMotion, delta);
     const time = reducedMotion ? 0 : clock.elapsedTime;
 

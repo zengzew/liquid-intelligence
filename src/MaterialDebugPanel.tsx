@@ -6,13 +6,13 @@ import {
 } from "./water/materialVariants";
 
 const MATERIAL_LABELS: Record<WaterMaterialVariant, string> = {
-  fluid: "Fluid",
+  fluid: "Landscape",
   current: "Current",
   "three-water": "Three Water",
   physical: "Physical",
 };
 
-const PROGRESS_PRESETS = [0.25, 0.6, 0.9] as const;
+const PROGRESS_PRESETS = [0, 0.43, 0.77, 1] as const;
 
 interface MaterialDebugPanelProps {
   material: WaterMaterialVariant;

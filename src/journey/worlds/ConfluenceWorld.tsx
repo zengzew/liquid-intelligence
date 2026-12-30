@@ -8,12 +8,12 @@ import {
   type PointLight,
 } from "three";
 import { tributaryAt, tributaryMouth } from "../../water/riverGeometry";
-import { JOURNEY_CHAPTERS, getJourneyChapterPresence } from "../chapters";
 import {
   createLiquidRibbonMaterial,
   createRibbonGeometry,
   dampThemeMix,
   updateLiquidMaterial,
+  waterPresence,
   type LiquidWorldProps,
 } from "./shared";
 
@@ -80,10 +80,7 @@ export default function ConfluenceWorld({
   );
 
   useFrame(({ clock }, delta) => {
-    const presence = getJourneyChapterPresence(
-      progressRef.current.current,
-      JOURNEY_CHAPTERS[3],
-    );
+    const presence = waterPresence(progressRef.current.current, 0.56, 0.7, 0.83);
     const mix = dampThemeMix(themeMix, theme, reducedMotion, delta);
     const time = reducedMotion ? 0 : clock.elapsedTime;
 

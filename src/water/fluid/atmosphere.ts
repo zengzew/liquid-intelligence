@@ -1,47 +1,22 @@
 import { horizonLight } from "./horizon";
-import { passage } from "./passage";
 
-// Light in display space. Refraction and the horizon sample the same sky.
+// Both the near rock and distant terrain are shaded in display space.
 export const atmosphere = /* glsl */ `
   uniform vec2 uResolution, uEye;
-  uniform sampler2D uWeather, uSky;
+  uniform sampler2D uWeather;
+  uniform vec3 uDisc;
   uniform float uProgress, uDay, uTime, uReading, uHeight;
-  ${passage}
   float gaussian(float a) { return exp(-a * a); }
 
   float portrait() { return 1. - smoothstep(.66, 1.35, uResolution.x / uResolution.y); }
-  float ocean() { return smoothstep(.712, .898, uProgress); }
   float nightfall() {
-    float ember = gaussian((uProgress - .68) * (uProgress<.68 ? 8.5 : 6.7));
-    return mix(ember,.215,ocean()*smoothstep(.79,.94,uProgress));
-  }
-  // One disc for the sky and the water. The camera clears the low cloud,
-  // passes the summit, then holds the moon half behind the horizon.
-  // xy are screen coordinates, z is a radius in units of frame height.
-  vec3 moonFrame() {
-    float p = uProgress, aspect = uResolution.x/uResolution.y;
-    float stacked = 1.-smoothstep(1.09,1.11,aspect);
-    float rise = smoothstep(.105,.439,p);
-    float descent = smoothstep(.469,.746,p);
-    float coast = smoothstep(.716,.944,p);
-    float compact = 1.-smoothstep(555.,849.,uHeight);
-    float ceiling = .675-.091*uReading-compact*(.055+.038*uReading);
-    float peak = mix(min(.593,.335*aspect),min(.338,.584*aspect),stacked);
-    float radius = peak*(.52+.48*rise);
-    vec2 centre = vec2(mix(.748,.57,stacked),mix(.525,ceiling-peak,stacked));
-    centre -= (1.-rise)*vec2(.231,.343-.131*stacked);
-    float low = .287-.051*portrait();
-    float arc = mix(low,.457,coast);
-    centre = mix(centre,vec2(tideAxis(aspect),arc),descent);
-    float reach = mix(.268,.354-.049*stacked,coast);
-    radius = mix(radius,min(reach,aspect*mix(.399,.469,coast)),descent);
-    return vec3(centre-.049*uEye,radius);
+    return smoothstep(.09,.4,uProgress)*(1.-smoothstep(.49,.78,uProgress));
   }
 
   vec3 air(vec2 uv, vec2 lightPosition) {
-    vec2 d = (uv - lightPosition) * vec2(2.63, 2.88 + 4.8*ocean());
+    vec2 d = (uv - lightPosition) * vec2(2.63, 2.88);
     float light = exp(-dot(d,d));
-    float silver = gaussian((uv.y - mix(.31,.51,ocean())) * 6.7) * gaussian(2.12*(uv.x-.59));
+    float silver = gaussian((uv.y - .31) * 6.7) * gaussian(2.12*(uv.x-.59));
     float ember = nightfall();
     vec3 dark = mix(vec3(.036,.063,.083), vec3(.142,.212,.246), .5*uv.x+.24*uv.y);
     vec3 haze = mix(vec3(.71,.793,.805), vec3(.989,.718,.473), ember);
@@ -65,14 +40,6 @@ export const skyVertex = /* glsl */ `
   void main() {
     vUv = uv;
     gl_Position = vec4(position.xy, .99, 1.);
-  }
-`;
-
-export const skyDisplay = /* glsl */ `
-  ${atmosphere}
-  varying vec2 vUv;
-  void main() {
-    gl_FragColor = vec4(texture2D(uSky,vUv).rgb + grain()*.047, 1.);
   }
 `;
 
@@ -115,32 +82,13 @@ export const skyFragment = /* glsl */ `
 
   ${horizonLight}
 
-  // Vertical cuts through the fog carry the sense of falling even in
-  // distant parts of the frame. Wind draws their lower ends off-axis.
-  float rainVeil(vec2 uv, float cloud) {
-    float h = uv.y + .32*uProgress;
-    float x = (uv.x-.52)*(uResolution.x/uResolution.y)+.02*uEye.x;
-    float wind = .014*sin(h*6. + uTime*.23 + 5.*x);
-    float f = (x + wind*(1.-h) + .011*h)*14.5+.52;
-    float cell = floor(f);
-    float j = fract((cell*.1047+.79)*fract(cell*.664+.46)*37.61);
-    float length = .16+.59*j;
-    float gap = fract(f)-.12-.76*fract(j*8.8);
-    float edge = max(.011,fwidth(f)*.56);
-    float body = gaussian(gap/edge);
-    float thin = gaussian((gap+.036)/edge);
-    float weight = smoothstep(.0,.1,h-length)*(.15+.85*fract(j*15.));
-    float veil = texture2D(uWeather,vec2(x*1.53,h*.034+.022*uTime)).r;
-    return (body+.36*thin)*weight*(.28+.82*veil)*smoothstep(-.27,.12,-cloud);
-  }
-
   void main() {
     vec2 uv = vUv;
     float aspect = uResolution.x / uResolution.y;
     float small = portrait(), dusk = nightfall();
-    vec3 disc = moonFrame();
+    vec3 disc = vec3(uDisc.xy-.049*uEye,uDisc.z);
     vec2 opening = vec2(.61,.343-.091*small)-.046*uEye;
-    vec2 lightPosition = mix(opening,disc.xy,smoothstep(.076,.338,uProgress));
+    vec2 lightPosition = mix(opening,disc.xy,smoothstep(.02,.27,uProgress));
     vec2 d = (uv - lightPosition) * vec2(aspect, 1.);
     vec3 clouds = cloudField(uv);
     float vapor = clouds.x + .43*clouds.y;
@@ -158,35 +106,30 @@ export const skyFragment = /* glsl */ `
     sky += gap*mix(vec3(.132,.113,.086),vec3(.226,.076,.025),dusk);
     sky += dusk*(.09+glow)*vec3(.178,.073,.015);
 
-    float summit = gaussian((uProgress-.436)*6.8);
+    float summit = smoothstep(.50,.795,uProgress);
     vec3 blue = mix(vec3(.081,.105,.215),vec3(.331,.475,.555),uDay);
     sky = mix(sky,blue,summit*(.526+.14*ceiling));
-    sky = mix(sky,blue,.22*ocean()*ceiling);
-    if (uProgress>.153 && uProgress<.695 && uDay<1.) {
-      float clear = smoothstep(.153,.362,uProgress)*(1.-smoothstep(.483,.695,uProgress));
+    if (summit>0. && uDay<1.) {
       float stars = starlight(uv,vapor)*smoothstep(.409,.813,uv.y);
-      sky += stars*clear*(1.-uDay)*vec3(.86,.912,1.);
+      sky += stars*summit*(1.-uDay)*vec3(.86,.912,1.);
     }
+
+    // The far range rises behind the dunes while the nearer ridges pass
+    // below the lens. Their silhouettes always overlap during the crossings.
     vec3 mistLight = sky;
-    if (uProgress>.105) sky = moonlight(sky,uv,clouds,disc);
-    float fall = rainVeil(uv,clouds.x);
-    sky = mix(sky,storm,fall*(.46-.2*uDay)*(1.-smoothstep(.24,.47,uProgress))*smoothstep(.24,.56,uv.x));
-    if (uProgress>.108 && uProgress<.724) sky = iceField(sky,uv,clouds);
-    if (uProgress<.331) sky = volcanicPlain(sky,uv,clouds);
-    if (uProgress>.47 && uProgress<.891) sky = braidedDelta(sky,uv,clouds,mistLight);
-    if (uProgress>.742) sky = cape(sky,uv,clouds,disc);
+    sky = moonlight(sky,uv,clouds,disc);
+    if (uProgress>.46) sky = iceField(sky,uv,clouds);
+    if (uProgress>.09 && uProgress<.85) sky = braidedDelta(sky,uv,clouds,mistLight);
+    if (uProgress<.42) sky = volcanicPlain(sky,uv,clouds,mistLight);
 
     float shadow = gaussian((uv.x-.175)*3.15) * gaussian((uv.y-.58-.17*small)*3.7);
     shadow = max(shadow,small*gaussian((uv.y-.81)*4.4));
     float cut = mix(.714-.109*uReading,.552-.125*uReading,1.-smoothstep(525.,849.,uHeight));
     float mask = smoothstep(cut-.07,cut+.054,uv.y);
     shadow *= mix(1.,mix(.48+.52*mask,mask,small),summit);
-    // The large portrait moon can reach into the text falloff.
-    shadow *= mix(1.,smoothstep(-.04,.125,length(d)-disc.z),ocean());
-    sky = mix(sky, mix(vec3(.025,.052,.069), vec3(.936,.927,.88), uDay),
-              shadow * (.84-.39*gaussian((uProgress-.231)*10.)));
+    sky = mix(sky, mix(vec3(.025,.052,.069), vec3(.936,.927,.88), uDay), .84*shadow);
     float lens = smoothstep(.365,.83,length((uv-.5)*vec2(1.,.91)));
     sky *= 1.-(.76-.56*uDay)*lens;
-    gl_FragColor = vec4(sky,1.);
+    gl_FragColor = vec4(sky + grain()*.024,1.);
   }
 `;

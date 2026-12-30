@@ -1,8 +1,7 @@
 # Liquid Intelligence
 
-An immersive WebGL personal portfolio built as one continuous water world. A
-thin source grows into a river and finally an ocean through an authored,
-reversible camera journey.
+An immersive WebGL portfolio that follows a rising moon from moss-covered
+highlands across a desert to a snowy summit.
 
 ## Run locally
 
@@ -11,16 +10,14 @@ npm install
 npm run dev
 ```
 
-Native vertical scrolling drives the camera, current, lighting and text.
-The theme control changes the sky, refraction and reflected light together.
+Native vertical scrolling drives the camera, moon, lighting and text.
+The theme control changes the sky, moonlight and terrain together.
 
 ## Spatial narrative
 
-The five authored focus points are `0.03`, `0.22`, `0.46`, `0.70`, and `0.92`.
-As you scroll down, a narrow current enters from above, bends, widens for
-BookCast AI, divides around XiaoBaiKing and unfolds into the sea. The camera
-rises from a steep overview to the horizon. Reverse scrolling retraces the
-same path.
+The moon grows continuously across three scenes. XiaoBaiKing appears in
+the desert and BookCast AI in the mountains. The camera holds on the summit
+for the contact links. Reverse scrolling retraces the same path.
 
 For comparison, open `?material=physical` to see the earlier landscape.
 Its storyboard and review are in

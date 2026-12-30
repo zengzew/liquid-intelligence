@@ -7,13 +7,13 @@ import {
   type PointLight,
 } from "three";
 import { getRiverHalfWidth } from "../../water/riverGeometry";
-import { JOURNEY_CHAPTERS, getJourneyChapterPresence } from "../chapters";
 import {
   createLiquidRibbonMaterial,
   createRibbonGeometry,
   dampThemeMix,
   getCurvePosition,
   updateLiquidMaterial,
+  waterPresence,
   type LiquidWorldProps,
 } from "./shared";
 
@@ -103,7 +103,7 @@ export default function StreamWorld({
 
   useFrame(({ clock }, delta) => {
     const progress = progressRef.current.current;
-    const presence = getJourneyChapterPresence(progress, JOURNEY_CHAPTERS[1]);
+    const presence = waterPresence(progress, 0.11, 0.22, 0.37);
     const localReveal = MathUtils.clamp((progress - 0.11) / 0.24 + 0.08, 0, 1);
     const mix = dampThemeMix(themeMix, theme, reducedMotion, delta);
     const time = reducedMotion ? 0 : clock.elapsedTime;

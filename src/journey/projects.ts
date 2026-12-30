@@ -9,7 +9,7 @@ export type Project = {
   link?: { label: string; url: string };
 };
 
-// The first work occupies the river. All further works share the delta.
+// BookCast stays with the summit. The desert hosts the other projects.
 export const projects: Project[] = [
   {
     id: "bookcast",

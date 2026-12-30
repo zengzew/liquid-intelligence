@@ -7,7 +7,7 @@ import {
 } from "three";
 import type { ExperienceTheme } from "../App";
 import type { WaterMaterialVariant } from "../water/materialVariants";
-import FallingCurrent from "../water/FallingCurrent";
+import LunarLandscape from "./LunarLandscape";
 import FrameMonitor from "./FrameMonitor";
 
 // Load terrain, water textures and reflection passes only for material comparisons.
@@ -45,7 +45,7 @@ export default function LiquidExperience({
   return (
     <Canvas
       camera={{ fov: 42, near: 0.08, far: 140, position: [0, 11, -2] }}
-      dpr={[1, material === "fluid" ? 1.65 : 1.25]}
+      dpr={[1, material === "fluid" ? 2 : 1.25]}
       flat={false}
       gl={{
         alpha: false,
@@ -61,7 +61,7 @@ export default function LiquidExperience({
       }}
     >
       {material === "fluid" ? (
-        <FallingCurrent
+        <LunarLandscape
           theme={theme}
           progressRef={progressRef}
           reading={reading}

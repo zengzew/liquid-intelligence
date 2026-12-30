@@ -1,31 +1,31 @@
 import { projects, type ProjectSelection } from "./projects";
-import { JOURNEY_CHAPTERS, type JourneyChapterId } from "./chapters";
+import type { CaptionId } from "./chapters";
 
 interface JourneyNarrativeProps {
   selection: ProjectSelection;
   onNext: () => void;
-  activeChapterId: JourneyChapterId;
+  caption: CaptionId;
 }
 
 function ProjectStory({
   chapter,
   selection,
-  activeChapterId,
+  caption,
   onNext,
 }: JourneyNarrativeProps & {
-  chapter: (typeof JOURNEY_CHAPTERS)[2] | (typeof JOURNEY_CHAPTERS)[3];
+  chapter: "summit" | "desert";
 }) {
-  const branch = chapter.id === "confluence";
+  const branch = chapter === "desert";
   const project = projects[branch ? selection.branch : 0];
   if (!project) return null;
 
-  const active = activeChapterId === chapter.id;
+  const active = caption === chapter;
   const expanded = active && selection.expanded;
-  const titleId = chapter.id + "-title";
-  const bodyId = chapter.id + "-body";
+  const titleId = chapter + "-title";
+  const bodyId = chapter + "-body";
   return (
     <section
-      className={`chapter work chapter--${chapter.id}`}
+      className={`chapter work chapter--${chapter}`}
       aria-labelledby={titleId}
       aria-hidden={!active}
       inert={!active}
@@ -95,13 +95,13 @@ function ProjectStory({
 }
 
 export default function JourneyNarrative(props: JourneyNarrativeProps) {
-  const oceanIsActive = props.activeChapterId === "ocean";
+  const contactIsActive = props.caption === "contact";
   return (
     <>
       <section
         className="chapter chapter--origin"
         aria-labelledby="origin-title"
-        aria-hidden={props.activeChapterId !== "origin"}
+        aria-hidden={props.caption !== "origin"}
       >
         <h1 id="origin-title">
           <span>Liquid</span> <span>Intelligence</span>
@@ -109,16 +109,16 @@ export default function JourneyNarrative(props: JourneyNarrativeProps) {
         <p className="chapter__role">Software Engineer · Shanghai</p>
       </section>
 
-      <ProjectStory chapter={JOURNEY_CHAPTERS[2]} {...props} />
-      <ProjectStory chapter={JOURNEY_CHAPTERS[3]} {...props} />
+      <ProjectStory chapter="desert" {...props} />
+      <ProjectStory chapter="summit" {...props} />
 
       <section
-        className="chapter chapter--ocean"
-        aria-labelledby="ocean-title"
-        aria-hidden={!oceanIsActive}
-        inert={!oceanIsActive}
+        className="chapter chapter--contact"
+        aria-labelledby="contact-title"
+        aria-hidden={!contactIsActive}
+        inert={!contactIsActive}
       >
-        <h2 id="ocean-title">Let’s talk.</h2>
+        <h2 id="contact-title">Let’s talk.</h2>
         <div className="chapter__links">
           <a
             className="icon-action"

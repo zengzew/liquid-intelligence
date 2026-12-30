@@ -15,6 +15,13 @@ import {
 import type { ExperienceTheme } from "../../App";
 import type { JourneyProgress } from "../../experience/LiquidExperience";
 
+// These fades belong to the optional physical river comparison.
+export function waterPresence(progress: number, start: number, focus: number, end: number) {
+  if (progress <= focus)
+    return start === 0 ? 1 : MathUtils.smoothstep(progress, start, focus);
+  return 1 - MathUtils.smoothstep(progress, focus, end);
+}
+
 export interface LiquidWorldProps {
   curve: CatmullRomCurve3;
   progressRef: MutableRefObject<JourneyProgress>;

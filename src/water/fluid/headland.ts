@@ -12,7 +12,7 @@ export const rockVertex = /* glsl */ `
   void main() {
     float aspect = uResolution.x/uResolution.y;
     float phone = 1.-smoothstep(.57,1.24,aspect);
-    float entry = smoothstep(.0,.177,uProgress);
+    float entry = smoothstep(.0,.216,uProgress);
     float x = (.08-uv.x)*(.31+.69*aspect);
     float z = -.19+.86*uv.y;
     vec2 p = vec2(x-.16*z,z);

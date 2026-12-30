@@ -5,8 +5,8 @@ import JourneyNarrative from "./journey/JourneyNarrative";
 import { projects } from "./journey/projects";
 import {
   JOURNEY_CHAPTERS,
-  getActiveJourneyChapter,
-  getJourneyChapterTextPresence,
+  getActiveCaption,
+  getCaptionPresence,
 } from "./journey/chapters";
 import MaterialDebugPanel from "./MaterialDebugPanel";
 import {
@@ -17,7 +17,7 @@ import {
 
 export type ExperienceTheme = "night" | "morning";
 
-// Match the travel of a bend to the mouse while preserving native touch scroll.
+// Match camera travel to the mouse while preserving native touch scroll.
 const DRAG_SCROLL_RATIO = 1.6;
 
 function getInitialTheme(): ExperienceTheme {
@@ -104,10 +104,9 @@ export default function App() {
     getInitialTypographyState,
   );
   const [debugWater] = useState(getInitialDebugState);
-  const [activeChapterId, setActiveChapterId] = useState(
-    () => getActiveJourneyChapter(initialProgress ?? 0).id,
-  );
-  const activeChapterRef = useRef(activeChapterId);
+  const [caption, setCaption] = useState(() => getActiveCaption(initialProgress ?? 0));
+  const captionRef = useRef(caption);
+  const activeChapterId = caption === "contact" ? "summit" : caption;
   const [branch, setBranch] = useState(1);
   const [expanded, setExpanded] = useState(false);
   const selection = {
@@ -253,24 +252,15 @@ export default function App() {
 
       runway.dataset.progress = progress.toFixed(3);
 
-      for (const chapter of JOURNEY_CHAPTERS) {
-        const presence = getJourneyChapterTextPresence(progress, chapter);
-        runway.style.setProperty(
-          `--chapter-${chapter.id}-presence`,
-          presence.toFixed(5),
-        );
-      }
+      const nextCaption = getActiveCaption(progress);
+      const presence = getCaptionPresence(progress, nextCaption);
+      runway.style.setProperty("--chapter-presence", presence.toFixed(5));
+      runway.toggleAttribute("data-between", presence === 0);
 
-      const activeChapter = getActiveJourneyChapter(progress);
-      runway.toggleAttribute(
-        "data-between",
-        getJourneyChapterTextPresence(progress, activeChapter) === 0,
-      );
-
-      if (activeChapter.id !== activeChapterRef.current) {
-        activeChapterRef.current = activeChapter.id;
+      if (nextCaption !== captionRef.current) {
+        captionRef.current = nextCaption;
         setExpanded(false);
-        setActiveChapterId(activeChapter.id);
+        setCaption(nextCaption);
       }
     };
 
@@ -390,7 +380,7 @@ export default function App() {
         <JourneyNarrative
           selection={selection}
           onNext={nextProject}
-          activeChapterId={activeChapterId}
+          caption={caption}
         />
 
         <p className="sr-only" aria-live="polite" aria-atomic="true">

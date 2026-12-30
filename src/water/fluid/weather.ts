@@ -5,7 +5,7 @@ import {
   RepeatWrapping,
 } from "three";
 
-// One tile shared by the clouds, the rock and the water. Bake the noise once,
+// One tile shared by the clouds, the rock and the snow. Bake the noise once,
 // rather than evaluating seven octaves per pixel for every layer of mist.
 export function createWeatherMap() {
   const size = 512;
