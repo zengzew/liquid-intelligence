@@ -23,6 +23,7 @@ interface LandscapeProps {
 
 const fieldOfView = 16;
 const distance = 0.5 / Math.tan(MathUtils.degToRad(fieldOfView / 2));
+const summitSpin = 0.007; // radians per second
 const { damp, lerp, smoothstep } = MathUtils;
 
 // One disc throughout the shot. Radius is in frame heights and only grows
@@ -51,6 +52,10 @@ function frameMoon(
   const x = lerp(0.676 + stacked * approach, 0.748 - 0.178 * stacked, climb);
   const y = lerp(0.35 + 0.045 * stacked, 0.30 - 0.052 * stacked, valley);
   disc.set(x, lerp(y, lerp(0.525, ceiling - summit, stacked), climb), radius);
+
+  // Match the apparent motion of the maria at the summit, even when
+  // the moon is small and only the upper hemisphere clears the hills.
+  return summitSpin * (summit / radius);
 }
 
 export default function LunarLandscape({ theme, progressRef, reading }: LandscapeProps) {
@@ -73,6 +78,7 @@ export default function LunarLandscape({ theme, progressRef, reading }: Landscap
       uWeather: { value: createWeatherMap() },
       uEye: { value: new Vector2() },
       uDisc: { value: new Vector3() },
+      uMoonAngle: { value: 0 },
       uTime: { value: 0 },
       uDay: { value: 0 },
       uReading: { value: 0 },
@@ -92,7 +98,7 @@ export default function LunarLandscape({ theme, progressRef, reading }: Landscap
   useLayoutEffect(() => () => uniforms.uWeather.value.dispose(), [uniforms]);
 
   useFrame(({ camera, gl, pointer, size }, delta) => {
-    if (!(camera instanceof PerspectiveCamera)) return;
+    if (!(camera instanceof PerspectiveCamera) || !size.width || !size.height) return;
     const p = progressRef.current.current;
     const dt = Math.min(delta, 0.05);
     const direct = first.current || motion.matches;
@@ -109,7 +115,19 @@ export default function LunarLandscape({ theme, progressRef, reading }: Landscap
     uniforms.uDay.value = direct ? day : damp(uniforms.uDay.value, day, 3.1, dt);
     const open = uniforms.uReading;
     open.value = direct ? Number(reading) : damp(open.value, Number(reading), 5, dt);
-    if (!motion.matches) uniforms.uTime.value += dt * (1 - 0.53 * open.value);
+    const spin = frameMoon(
+      uniforms.uDisc.value,
+      p,
+      size.width / size.height,
+      size.height,
+      open.value,
+    );
+    if (!motion.matches) {
+      uniforms.uTime.value += dt * (1 - 0.53 * open.value);
+      // Integrate the changing speed so scrolling never resets the longitude.
+      const angle = uniforms.uMoonAngle;
+      angle.value = (angle.value + dt * spin) % (2 * Math.PI);
+    }
 
     const eye = uniforms.uEye.value;
     if (hover.matches && !motion.matches) {
@@ -119,7 +137,6 @@ export default function LunarLandscape({ theme, progressRef, reading }: Landscap
     } else {
       eye.set(0, 0);
     }
-    frameMoon(uniforms.uDisc.value, p, size.width / size.height, size.height, open.value);
     if (shelf.current) shelf.current.visible = p < 0.22;
   }, -1);
 

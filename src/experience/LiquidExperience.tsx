@@ -1,4 +1,4 @@
-import { lazy, Suspense, type MutableRefObject } from "react";
+import { lazy, Suspense, useSyncExternalStore, type MutableRefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import {
   ACESFilmicToneMapping,
@@ -12,6 +12,18 @@ import FrameMonitor from "./FrameMonitor";
 
 // Load terrain, water textures and reflection passes only for material comparisons.
 const ExperienceScene = lazy(() => import("./ExperienceScene"));
+
+function watchViewport(resize: () => void) {
+  window.addEventListener("resize", resize);
+  return () => window.removeEventListener("resize", resize);
+}
+
+// Allow native 3x rendering on phones. Above four megapixels, taper the
+// extra resolution back to the existing 2x ceiling for larger displays.
+function landscapeDprLimit() {
+  const pixels = window.innerWidth * window.innerHeight;
+  return Math.min(3, Math.max(2, Math.sqrt(4_000_000 / pixels)));
+}
 
 export interface JourneyProgress {
   target: number;
@@ -42,10 +54,11 @@ export default function LiquidExperience({
   theme,
   progressRef,
 }: LiquidExperienceProps) {
+  const dprLimit = useSyncExternalStore(watchViewport, landscapeDprLimit, () => 2);
   return (
     <Canvas
       camera={{ fov: 42, near: 0.08, far: 140, position: [0, 11, -2] }}
-      dpr={[1, material === "fluid" ? 2 : 1.25]}
+      dpr={[1, material === "fluid" ? dprLimit : 1.25]}
       flat={false}
       gl={{
         alpha: false,

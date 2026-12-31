@@ -130,6 +130,6 @@ export const skyFragment = /* glsl */ `
     sky = mix(sky, mix(vec3(.025,.052,.069), vec3(.936,.927,.88), uDay), .84*shadow);
     float lens = smoothstep(.365,.83,length((uv-.5)*vec2(1.,.91)));
     sky *= 1.-(.76-.56*uDay)*lens;
-    gl_FragColor = vec4(sky + grain()*.024,1.);
+    gl_FragColor = vec4(sky + grain()*.016,1.);
   }
 `;
